@@ -75,7 +75,7 @@ test "S013 bold and italic are images of their own" {
     let t = terminal_with(5, 1, "A\u{1b}[1mA\u{1b}[3mA\u{1b}[22mA ")
     let p = test_painter(5, 1)
     let styles = [
-        (glyph.character, glyph.style.bold, glyph.style.italic) for glyph in p.find_missing(t)
+        (glyph.cell.character(), glyph.style.bold, glyph.style.italic) for glyph in p.find_missing(t)
     ]
     assert styles[0] == (0x41u32, false, false) && styles[1] == (0x41u32, true, false)
     assert styles[2] == (0x41u32, true, true) && styles[3] == (0x41u32, false, true)

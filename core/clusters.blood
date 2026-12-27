@@ -1,0 +1,258 @@
+// Characters that are made of several code points: a letter with accents, a flag, an emoji with a
+// skin tone or joined from several. A cell only has room for one number, so these get a number above
+// all code points, and this table knows their parts.
+namespace larp.core
+
+/// The first number that is no code point.
+priv const FIRST_CLUSTER: u32 = 0x110000
+
+/// Parts of one character. Nothing in Unicode needs more; what a program sends beyond is left out.
+pub const MAX_PARTS: u64 = 32
+
+priv const MAX_CLUSTERS: u64 = 16384
+priv const MAX_ALL_PARTS: u64 = 131072
+
+/// Combined characters in use. The table never grows: once it is full, the terminal drops those that
+/// no cell uses any more.
+priv struct ClusterTable {
+    /// The parts of all, one after the other, and where those of each begin.
+    parts: Vec<u32>
+    starts: Vec<u32>
+    /// Hash table of numbers plus one. Zero marks a free slot.
+    slots: Vec<u32>
+    /// Counts how often the numbers got a new meaning.
+    version: u64
+}
+
+priv fn new_cluster_table() -> ClusterTable {
+    ClusterTable {
+        parts: Vec.with_capacity<u32>(MAX_ALL_PARTS)
+        starts: Vec.with_capacity<u32>(MAX_CLUSTERS)
+        slots: Vec.filled<u32>(MAX_CLUSTERS * 2, 0), version: 0
+    }
+}
+
+priv fn cluster_parts(c: ClusterTable, number: u64) -> [u32] from { c } {
+    let start = c.starts[number].to_u64()
+    let end = if number + 1 < c.starts.len() { c.starts[number + 1].to_u64() }
+        else { c.parts.len() }
+    c.parts[start..end]
+}
+
+/// The number of a character with these parts, entered if it is new. `.None` if `limit`
+/// characters are in the table or there is no room for the parts.
+@overflow(wrap)
+priv fn enter_cluster(mut c: ClusterTable, parts: [u32], limit: u64) -> Option<u32> {
+    let hash: u64 = 0xcbf29ce484222325
+    for part in parts { hash = (hash ^ part.to_u64()) * 0x100000001b3 }
+    let mask = c.slots.len() - 1
+    let slot = (hash ^ (hash >> 32)) & mask
+    let free: Option<u64> = .None
+    // Output could choose characters that land in one place, see `MAX_TRIES`.
+    for _ in 0..MAX_TRIES {
+        let number = c.slots[slot]
+        if number == 0 {
+            free = .Some(slot)
+            break
+        }
+        if cluster_parts(c, number.to_u64() - 1) == parts { return .Some(number - 1) }
+        slot = (slot + 1) & mask
+    }
+    let count = c.starts.len()
+    if count >= limit || c.parts.len() + parts.len() > limit * (MAX_ALL_PARTS / MAX_CLUSTERS) {
+        return .None
+    }
+    c.starts.push(c.parts.len().to_u32())
+    for part in parts { c.parts.push(part) }
+    if free is .Some(at) { c.slots[at] = count.to_u32() + 1 }
+    .Some(count.to_u32())
+}
+
+/// The code points of a cell with several, see `Cell.is_cluster`.
+pub fn Terminal.parts_of(t: Terminal, cell: Cell) -> [u32] from { t } {
+    cluster_parts(t.clusters, (cell.character() - FIRST_CLUSTER).to_u64())
+}
+
+/// Changes when the numbers of combined characters get another meaning.
+@inline(always)
+pub fn Terminal.clusters_version(t: Terminal) -> u64 { t.clusters.version }
+
+/// The first code point of a cell. It decides what kind of character this is.
+priv fn first_part(t: Terminal, cell: Cell) -> u32 {
+    if cell.is_cluster() { t.parts_of(cell)[0] } else { cell.character() }
+}
+
+priv const JOINER: u32 = 0x200d
+priv const EMOJI_SELECTOR: u32 = 0xfe0f
+
+@inline(always)
+priv fn is_skin_tone(c: u32) -> bool { c >= 0x1f3fb && c <= 0x1f3ff }
+/// Two of these are a flag.
+@inline(always)
+priv fn is_flag_letter(c: u32) -> bool { c >= FIRST_FLAG_LETTER && c < FIRST_FLAG_LETTER + 26 }
+priv const FIRST_FLAG_LETTER: u32 = 0x1f1e6
+
+/// The place of the character before the cursor.
+priv fn column_before(t: Terminal) -> Option<u64> {
+    if !t.cursor.wraps_next && t.cursor.column == 0 { return .None }
+    let column = if t.cursor.wraps_next { t.cursor.column } else { t.cursor.column - 1 }
+    let cell = cell_at(t.grid, t.cursor.row, column)
+    if is_gap(cell) { return .None }
+    .Some(if cell.is_tail() && column > 0 { column - 1 } else { column })
+}
+
+/// Adds `c` to the character before the cursor if both are one for the reader. False if `c` is a
+/// character of its own.
+@inline(never)
+priv fn join_with_last(mut t: Terminal, c: u32, width: u64) -> bool {
+    t.joins_from = if c == JOINER { 0 } else { FIRST_FLAG_LETTER }
+    // An accent without a letter has no place.
+    let .Some(column) = column_before(t) else { return width == 0 }
+    let row = t.cursor.row
+    let cell = cell_at(t.grid, row, column)
+    // As many as `MAX_PARTS`.
+    let parts: [u32; 32] = [0; 32]
+    let count: u64 = 1
+    if cell.is_cluster() {
+        let old = t.parts_of(cell)
+        count = old.len()
+        for i in 0..count { parts[i] = old[i] }
+    } else { parts[0] = cell.character() }
+    if width > 0 {
+        let is_open = count > 1 && parts[count - 1] == JOINER
+        if !is_open && !is_skin_tone(c) && !is_flag_letter(c) { return false }
+        if !is_one_character(parts[0..count], c) { return false }
+    }
+    if count == MAX_PARTS { return true }
+    parts[count] = c
+    let .Some(number) = number_of_cluster(mut t, parts[0..count + 1]) else { return true }
+    let character = FIRST_CLUSTER + number
+    // Emoji take two cells, even if their first part alone takes one.
+    let is_widened = !cell.is_wide() && (width > 0 || c == EMOJI_SELECTOR)
+        && column + 1 < t.columns
+    let style = cell.style_number()
+    if cell.is_wide() || is_widened {
+        prepare_cells(mut t, row, column, column + 2)
+        let (head, tail) = new_wide_cells(character, style)
+        set_cell(mut t.grid, row, column, head)
+        set_cell(mut t.grid, row, column + 1, tail)
+    } else {
+        prepare_cells(mut t, row, column, column + 1)
+        set_cell(mut t.grid, row, column, new_cell(character, style))
+    }
+    if is_widened && !t.cursor.wraps_next { advance_cursor(mut t, 1) }
+    true
+}
+
+/// Asks the rules of Unicode, without memory of its own.
+priv fn is_one_character(parts: [u32], c: u32) -> bool {
+    let bytes: [u8; 132] = [0; 132]
+    let n: u64 = 0
+    for part in parts { n = n + put_utf8(mut bytes, n, part) }
+    n = n + put_utf8(mut bytes, n, c)
+    std.text.next_grapheme_bytes(bytes[0..n], 0) == n
+}
+
+/// Writes a code point as UTF-8 and gives its length.
+priv fn put_utf8(mut out: [u8; 132], at: u64, c: u32) -> u64 {
+    let length: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    if length == 1 {
+        out[at] = c.to_u8()
+        return 1
+    }
+    let rest = c
+    let i = length - 1
+    while i > 0 {
+        out[at + i] = (0x80 | (rest & 0x3f)).to_u8()
+        rest = rest >> 6
+        i = i - 1
+    }
+    let start: u32 = if length == 2 { 0xc0 } else if length == 3 { 0xe0 } else { 0xf0 }
+    out[at] = (start | rest).to_u8()
+    length
+}
+
+priv fn number_of_cluster(mut t: Terminal, parts: [u32]) -> Option<u32> {
+    if enter_cluster(mut t.clusters, parts, MAX_CLUSTERS) is .Some(number) { return .Some(number) }
+    drop_unused_clusters(mut t)
+    enter_cluster(mut t.clusters, parts, MAX_CLUSTERS)
+}
+
+/// Keeps the newest half of the table that cells use. Older text loses its accents then. A program
+/// would have to print thousands of different combinations for that.
+priv fn drop_unused_clusters(mut t: Terminal) {
+    let old = std.mem.replace(mut t.clusters, new_cluster_table())
+    t.clusters.version = old.version + 1
+    // What each old number becomes. Zero as long as no cell had it.
+    let numbers = Vec.filled<u32>(old.starts.len(), 0)
+    keep_clusters(mut t.grid, old, mut numbers, mut t.clusters)
+    keep_clusters(mut t.hidden_grid, old, mut numbers, mut t.clusters)
+}
+
+priv fn keep_clusters(
+    mut g: Grid, old: ClusterTable, mut numbers: Vec<u32>, mut kept: ClusterTable
+) {
+    let row = g.history.starts.len() + g.rows
+    while row > 0 {
+        row = row - 1
+        let start = row_start(g, row)
+        for i in start..start + g.columns {
+            let cell = g.cells[i]
+            if !cell.is_cluster() { continue }
+            let number = (cell.character() - FIRST_CLUSTER).to_u64()
+            if numbers[number] == 0 {
+                let parts = cluster_parts(old, number)
+                numbers[number] = match enter_cluster(mut kept, parts, MAX_CLUSTERS / 2) {
+                    .Some(new) => FIRST_CLUSTER + new
+                    .None => parts[0]
+                }
+            }
+            g.cells[i] = with_character(cell, numbers[number])
+        }
+    }
+}
+
+/// The character is to be shown in colour: the program asked for it, or it is one of those that are
+/// shown so without asking, which are two cells wide.
+pub fn is_emoji(parts: [u32], cells: u64) -> bool {
+    let is_wide_symbol = cells == 2
+        && (parts[0] >= 0x1f000 && parts[0] < 0x20000 || parts[0] >= 0x2300 && parts[0] < 0x2c00)
+    let is_asked = false
+    for part in parts {
+        // The program asks for the form in one colour.
+        if part == 0xfe0e { return false }
+        if part == EMOJI_SELECTOR { is_asked = true }
+    }
+    is_asked || is_wide_symbol
+}
+
+/// The parts that have something to show. Korean syllables in parts become the one character that
+/// fonts have for them.
+pub fn shown_parts(parts: [u32]) -> Vec<u32> {
+    let shown: Vec<u32> = []
+    for i in 0..parts.len() {
+        let c = parts[i]
+        if i > 0 && is_invisible(c) { continue }
+        if shown.len() == 1 && i > 0 {
+            let first = shown[0]
+            if first >= 0x1100 && first < 0x1113 && c >= 0x1161 && c < 0x1176 {
+                shown[0] = 0xac00 + ((first - 0x1100) * 21 + c - 0x1161) * 28
+                continue
+            }
+            let has_no_end = first >= 0xac00 && first < 0xd7a4 && (first - 0xac00) % 28 == 0
+            if has_no_end && c > 0x11a7 && c < 0x11c3 {
+                shown[0] = first + c - 0x11a7
+                continue
+            }
+        }
+        shown.push(c)
+    }
+    shown
+}
+
+/// Signs that only say how others belong together or run.
+priv fn is_invisible(c: u32) -> bool {
+    c == 0x34f || c == 0x61c || c >= 0x180b && c <= 0x180f || c >= 0x200b && c <= 0x200f
+        || c >= 0x202a && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c >= 0xfe00 && c <= 0xfe0f
+        || c == 0xfeff || c >= 0xe0000 && c < 0xe1000
+}

@@ -15,13 +15,13 @@ test "S003 a font of the system is found and draws letters" {
         assert cell.width >= 7 && cell.width <= 12
         assert cell.height >= 16 && cell.height <= 28
         assert cell.baseline > cell.height / 2 && cell.baseline < cell.height
-        assert font.has(0x4d)
+        assert has(font.face, 0x4d)
         let mask = Vec.filled<u8>(cell.width * cell.height, 7)
-        font.draw(0x4d, larp.core.FontStyle {}, 1, mut mask)
+        draw_letter(mut font, 0x4d, larp.core.FontStyle {}, mut mask)
         assert share_covered(mask) > 10 && share_covered(mask) < 60
         // Nothing below the line the letter stands on, and nothing left over from before.
         assert share_covered(mask[cell.baseline * cell.width..mask.len()]) == 0
-        font.draw(0x20, larp.core.FontStyle {}, 1, mut mask)
+        draw_letter(mut font, 0x20, larp.core.FontStyle {}, mut mask)
         assert share_covered(mask) == 0
         font.close()
     }
@@ -52,12 +52,12 @@ test "S003 a font file that cannot be read gives a clear error" {
 
 /// How much of the cell each style of the letter covers.
 priv fn covered_by_styles(mut f: Font) -> Vec<Vec<u8>>
-    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } {
+    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs, std.test.Asserts } {
     let cell = f.cell()
     let images: Vec<Vec<u8>> = []
     for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
         let mask = Vec.filled<u8>(cell.width * cell.height, 0)
-        f.draw('H', larp.core.FontStyle { bold, italic }, 1, mut mask)
+        draw_letter(mut f, 'H', larp.core.FontStyle { bold, italic }, mut mask)
         images.push(mask)
     }
     images
@@ -67,9 +67,9 @@ test "S013 bold and italic files are only loaded when they are needed" {
     provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
         let font = open_font(find_font("monospace")?, "monospace", 20.0)?
         let mask = Vec.filled<u8>(font.cell().width * font.cell().height, 0)
-        font.draw('H', larp.core.FontStyle {}, 1, mut mask)
+        draw_letter(mut font, 'H', larp.core.FontStyle {}, mut mask)
         assert font.styled == [0u64; 3]
-        font.draw('H', larp.core.FontStyle { bold: true }, 1, mut mask)
+        draw_letter(mut font, 'H', larp.core.FontStyle { bold: true }, mut mask)
         assert font.styled[0] != 0 && font.styled[1] == 0 && font.styled[2] == 0
         let images = covered_by_styles(mut font)
         font.close()
@@ -89,4 +89,15 @@ test "S013 without a bold or italic file the letters are made so" {
         assert share_covered(images[1]) > share_covered(images[0])
         for i in 1..4u64 { for n in 0..i { assert images[i] != images[n] } }
     }
+}
+
+/// Draws into a mask of one cell and expects that no other font is needed.
+priv fn draw_letter(mut f: Font, c: u32, style: larp.core.FontStyle, mut mask: Vec<u8>)
+    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs, std.test.Asserts } {
+    let search = new_font_search()
+    let image = new_glyph_image()
+    let drawn = f.draw(mut search, [c], style, 1, mut image)
+    search.close()
+    assert drawn == .Covered
+    for i in 0..mask.len() { mask[i] = image.mask[i] }
 }

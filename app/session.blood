@@ -12,6 +12,9 @@ pub linear struct Session {
     priv waiter: larp.platform.Waiter
     priv font: larp.platform.Font
     priv font_file: larp.platform.FontFile
+    priv font_search: larp.platform.FontSearch
+    /// Characters were left for the next frame, because this one took too long.
+    priv has_glyphs_left: bool
     /// The scale the font was opened for.
     priv scale: u64
     priv configuration: Configuration
@@ -43,7 +46,7 @@ pub linear struct Session {
     /// Buffers that every turn uses again: output, input, one image, changed lines.
     priv output: Vec<u8>
     priv input: std.bytes.Bytes
-    priv mask: Vec<u8>
+    priv image: larp.platform.GlyphImage
     priv bands: Vec<larp.platform.Band>
     /// Frames shown so far.
     pub frames: u64
@@ -118,6 +121,8 @@ pub fn open_session(
     shell.resize(size_of(layout, terminal))
     let files = larp.platform.new_file_watcher()
     let _ = waiter.add_files(files)
+    let font_search = larp.platform.new_font_search()
+    let _ = waiter.add_font_search(font_search)
     watch_configuration(files, folder, settings.theme)
     let s = Session {
         shell, window, waiter, font, font_file, scale, configuration, terminal, painter
@@ -125,7 +130,8 @@ pub fn open_session(
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
         is_typing: false, clicks: larp.core.no_clicks(), drag: .None, question: .None
         mouse: (0, 0), reported_button: .None, reported_cell: .None
-        output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
+        output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), bands: []
+        image: larp.platform.new_glyph_image(), font_search, has_glyphs_left: false
         frames: 0
     }
     show_mistakes(mut s)
@@ -148,7 +154,8 @@ priv fn start_shell(mut c: Configuration, size: larp.platform.Size) -> larp.plat
 }
 
 pub fn close_session(move s: Session) needs { larp.platform.Desktop } {
-    let Session { shell, window, waiter, font, files, .. } = move s
+    let Session { shell, window, waiter, font, font_search, files, .. } = move s
+    font_search.close()
     waiter.close()
     files.close()
     font.close()
@@ -258,6 +265,7 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     let ready = s.waiter.wait(time)
     if is_waiting { s.window.finish_wait(ready.window) }
     if ready.files { note_file_change(mut s) }
+    if ready.fonts && s.font_search.take_answers() { s.painter.retry_postponed() }
     if ready.ended { .Some(s.shell.exit_status() ?? 0) } else { .None }
 }
 
@@ -319,8 +327,7 @@ pub fn can_show(s: Session) -> bool { s.window.can_show() }
 
 /// Draws what changed and hands it to the compositor. Only when `can_show` says so.
 pub fn show_frame(mut s: Session) needs { larp.platform.Desktop } {
-    let missing = s.painter.find_missing(s.terminal).to_vec()
-    for glyph in missing { supply_glyph(mut s, glyph) }
+    supply_glyphs(mut s)
     if !s.painter.draw(s.terminal) { return }
     s.terminal.clear_changes()
     s.bands.clear()
@@ -329,13 +336,4 @@ pub fn show_frame(mut s: Session) needs { larp.platform.Desktop } {
     }
     s.window.show(s.painter.pixels(), s.bands)
     s.frames = s.frames + 1
-}
-
-priv fn supply_glyph(mut s: Session, glyph: larp.render.Missing)
-    needs { larp.platform.Desktop } {
-    let cell = s.font.cell()
-    let size = glyph.cells * cell.width * cell.height
-    if size > s.mask.len() { s.mask.resize_u8(size, 0) }
-    s.font.draw(glyph.character, glyph.style, glyph.cells, mut s.mask.items.slice_mut(0, size))
-    s.painter.add_glyph(glyph, s.mask)
 }

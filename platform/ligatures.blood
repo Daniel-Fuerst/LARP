@@ -1,0 +1,94 @@
+// Finds the one image for an emoji that is joined from several. Fonts keep them in a table named
+// GSUB. LARP reads only the kind of rule that emoji need; everything else would need HarfBuzz.
+namespace larp.platform
+
+/// Reading stops after this many steps, so that a broken font cannot keep LARP busy.
+priv const MAX_STEPS: u64 = 200000
+
+/// Rules that replace several glyphs by one, and those that lead to other rules.
+priv const RULE_LIGATURE: u64 = 4
+priv const RULE_ELSEWHERE: u64 = 7
+
+/// Two bytes of the table. What is outside counts as zero.
+priv fn short_at(table: [u8], at: u64) -> u64 {
+    if at + 1 >= table.len() { return 0 }
+    (table[at].to_u64() << 8) | table[at + 1].to_u64()
+}
+
+/// Joins the glyphs as far as the rules of the font allow. The first one that remains shows the
+/// character best.
+priv fn join_glyphs(table: [u8], glyphs: [u32]) -> Vec<u32> {
+    let joined = glyphs.to_vec()
+    let steps: u64 = 0
+    let lookups = short_at(table, 8)
+    if lookups == 0 { return joined }
+    for i in 0..short_at(table, lookups) {
+        let lookup = lookups + short_at(table, lookups + 2 + i * 2)
+        for k in 0..short_at(table, lookup + 4) {
+            let rules = lookup + short_at(table, lookup + 6 + k * 2)
+            let kind = short_at(table, lookup)
+            if kind == RULE_ELSEWHERE {
+                kind = short_at(table, rules + 2)
+                rules = rules + (short_at(table, rules + 4) << 16) + short_at(table, rules + 6)
+            }
+            steps = steps + 1
+            if steps > MAX_STEPS { return joined }
+            if kind == RULE_LIGATURE { apply_rules(table, rules, mut joined, mut steps) }
+        }
+    }
+    joined
+}
+
+priv fn apply_rules(table: [u8], rules: u64, mut glyphs: Vec<u32>, mut steps: u64) {
+    let at: u64 = 0
+    while at < glyphs.len() {
+        if set_of(table, rules + short_at(table, rules + 2), glyphs[at], mut steps) is .Some(n) {
+            if n < short_at(table, rules + 4) {
+                let set = rules + short_at(table, rules + 6 + n * 2)
+                join_at(table, set, mut glyphs, at, mut steps)
+            }
+        }
+        at = at + 1
+    }
+}
+
+/// The number of the set of rules that begin with a glyph.
+priv fn set_of(table: [u8], cover: u64, glyph: u32, mut steps: u64) -> Option<u64> {
+    let wanted = glyph.to_u64()
+    let is_list = short_at(table, cover) == 1
+    for i in 0..short_at(table, cover + 2) {
+        steps = steps + 1
+        if steps > MAX_STEPS { return .None }
+        if is_list {
+            if short_at(table, cover + 4 + i * 2) == wanted { return .Some(i) }
+            continue
+        }
+        let range = cover + 4 + i * 6
+        let first = short_at(table, range)
+        if wanted >= first && wanted <= short_at(table, range + 2) {
+            return .Some(short_at(table, range + 4) + wanted - first)
+        }
+    }
+    .None
+}
+
+/// Applies the first rule of the set that fits. Fonts have the longest ones first.
+priv fn join_at(table: [u8], set: u64, mut glyphs: Vec<u32>, at: u64, mut steps: u64) {
+    for i in 0..short_at(table, set) {
+        let rule = set + short_at(table, set + 2 + i * 2)
+        let count = short_at(table, rule + 2)
+        steps = steps + 1
+        if steps > MAX_STEPS { return }
+        if count == 0 || at + count > glyphs.len() { continue }
+        let fits = true
+        for k in 1..count {
+            if short_at(table, rule + 2 + k * 2) != glyphs[at + k].to_u64() { fits = false }
+        }
+        if !fits { continue }
+        glyphs[at] = short_at(table, rule).to_u32()
+        let rest = glyphs[at + count..].to_vec()
+        glyphs.truncate(at + 1)
+        for glyph in rest { glyphs.push(glyph) }
+        return
+    }
+}

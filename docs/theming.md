@@ -43,6 +43,8 @@ Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with
 | `dim.strength` | how much of its colour dim text keeps, in percent | `60` | `60` |
 | `frames.thickness` | light and double lines of frames, 1 to 20 | `1` | `1` |
 | `frames.heavy_thickness` | heavy lines of frames, 1 to 40 | `3` | `3` |
+| `placeholder.thickness` | the frame in place of a character that no font has, 1 to 20. It has the colour of the text | `1` | `1` |
+| `placeholder.margin` | space around that frame, 0 to 20 | `1` | `1` |
 | `notice.background` | messages of LARP at the lower edge of the window | `#4a3b16` | `#fbe6a9` |
 | `notice.text` | their letters | `#f6e7bd` | `#3b2f0b` |
 | `question.background` | the question before several lines are pasted | `#57272c` | `#f9d3d6` |

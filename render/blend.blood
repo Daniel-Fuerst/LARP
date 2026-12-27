@@ -52,6 +52,29 @@ priv fn divide_by_255(n: u32) -> u32 { (n + 127) / 255 }
 @derive(Copy)
 priv struct Area { left: u64, top: u64, width: u64, height: u64 }
 
+/// Paints an image with colours of its own over a background. For the rest see `blend_image`.
+@inline(never)
+priv fn blend_colours(
+    mut pixels: Vec<u32>, line: u64, area: Area, image: [u32], stride: u64, background: u32
+) {
+    for y in 0..area.height {
+        for x in 0..area.width {
+            let pixel = image[y * stride + x]
+            // What the image leaves of the background.
+            let rest = mix(0, background, pixel >> 24)
+            pixels[(area.top + y) * line + area.left + x] = add_colours(pixel, rest)
+        }
+    }
+}
+
+/// Each part on its own, so that rounding never runs over into the next one.
+@inline(always)
+priv fn add_colours(a: u32, b: u32) -> u32 {
+    let red = std.num.min((a >> 16 & 255) + (b >> 16 & 255), 255)
+    let green = std.num.min((a >> 8 & 255) + (b >> 8 & 255), 255)
+    (red << 16) | (green << 8) | std.num.min((a & 255) + (b & 255), 255)
+}
+
 /// Paints an image into `pixels`, a picture that is `line` pixels wide. The image has `stride` bytes
 /// in each line, of which the first `area.width` are shown. It only knows these three pieces of
 /// memory, so the compiler need not read their addresses again for every line.

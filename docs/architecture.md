@@ -44,6 +44,7 @@ waits longer than that.
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
 | `grid.blood` | Cells of one screen and its history: erase, insert, delete, scroll |
+| `clusters.blood` | Characters of several parts. Their cells hold a number above all code points |
 | `files/` | The TOML reader; `values.blood` takes declared values out of a file |
 | `theme.blood`, `settings.blood` | Every theme value and every setting, declared once in `theme_from` and `settings_from` |
 | `colours.blood` | The colours that count now: the theme's, or what a program chose |
@@ -101,6 +102,10 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 - **Frames and blocks** (`frames.blood`) never come from the font. Every line starts at `middle`, so
   neighbours meet at every size; a test compares all of them. Underlines (`text_lines.blood`) are images as
   large as a cell that are laid over the text.
+- **A character without an image** is listed by `find_missing`. The caller supplies a mask, a picture in
+  colour or a placeholder, or postpones it: then its place stays empty until `retry_postponed`.
+- **Images in colour** share the cache with the others. The hot path passes plain numbers to
+  `paint_coloured`; handing over the `Glyph` made all drawing 9 % slower.
 - **Cursor shapes** are functions of their own in `cursor_shapes.blood`. A new one is a line in `draw_cursor`
   and a name in `core/cursor_look.blood`.
 - **`blend_image`** only knows the memory it works on, not `Painter`. That made drawing 10 % faster.
@@ -128,7 +133,9 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `pointer.blood` | Wheel and touchpad: collects what belongs together. Tells the compositor the pointer's shape |
 | `clipboard.blood` | Both clipboards. Text moves through pipes a part at a time, so a slow program never blocks |
 | `files.blood` | Finds, reads and watches the files of the user |
-| `font.blood`, `font_cache.blood` | Characters from FreeType, bold and italic from their first use on; which file fontconfig chose |
+| `font.blood`, `font_cache.blood` | The main font, bold and italic from their first use on; which file fontconfig chose |
+| `fallback.blood`, `ligatures.blood` | Images of characters, from the main font or another one; accents, emoji in colour, joined emoji |
+| `font_search.blood` | Asks fontconfig for other fonts in a second process |
 | `waiting.blood` | `epoll` |
 | `headless.blood` | A private KWin without a display and hands that press its keys, for tests and measurements |
 
@@ -151,6 +158,10 @@ at most 50 ms for the program to end.
 
 - **`System`** in `system.blood` lists every C function LARP uses. Its structures have the layout of glibc
   on x86-64.
+- **The search for a font never blocks.** fontconfig needs about 15 ms for one character. `FontSearch` forks:
+  the copy asks fontconfig, writes one line for each character into a pipe and ends. LARP has only one
+  thread, so the copy is safe, and it never touches the window. The app draws characters for at most 4 ms
+  in one frame and postpones the rest, so thousands of new characters do not hold up keys either.
 - **No code of ours runs between fork and exec.** `posix_spawnp` starts the session, opens the terminal,
   closes all other files and resets the signals.
 - **The end is noticed through a pidfd**, not through the end of the output, because a program in the

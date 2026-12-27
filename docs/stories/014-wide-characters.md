@@ -1,6 +1,6 @@
 # S014: Wide characters, fallback fonts and emoji
 
-- **Status:** Confirmed · **Order:** 15 · **Depends on:** S013
+- **Status:** In review · **Order:** 15 · **Depends on:** S013
 
 ## Story
 
@@ -36,3 +36,15 @@ As a user, I want to see Japanese text, symbols and emoji even if my main font l
 ## Notes
 
 - Shaping for scripts such as Arabic or Devanagari and ligatures need HarfBuzz and are not part of this.
+- What belongs together follows the rules of Unicode for characters as people see them. Such a character
+  has the width that Blood's standard library gives it. Some programs still count the parts one by one and
+  place the text after a joined emoji wrongly; other current terminals have the same trouble with them.
+- An emoji whose second cell would be behind the last column keeps one cell.
+- Accents are placed by their images: in the middle, and above tall letters. Fonts say this more exactly,
+  but reading that needs HarfBuzz.
+- LARP reads the rules for joined emoji from the font itself, only those that replace several glyphs by one.
+  If a font has no image for a combination, its first part is shown.
+- Colour fonts of the newest kind (COLR version 1) are not drawn. Noto Color Emoji as Arch installs it is
+  of another kind and works.
+- A combined character has at most 32 parts. There is room for 16,384 different ones; if there are more, the
+  oldest text loses its accents.

@@ -1,0 +1,37 @@
+// Gets the images of characters that the painter does not have yet.
+namespace larp.app
+
+/// Drawing characters may take this long in one frame. The rest comes with the next one, so that
+/// keys do not wait, even if a program fills the screen with thousands of different characters.
+priv const MAX_GLYPH_TIME: u64 = 4000000
+
+priv fn supply_glyphs(mut s: Session) needs { larp.platform.Desktop } {
+    if s.has_glyphs_left {
+        s.painter.retry_postponed()
+        s.has_glyphs_left = false
+    }
+    let missing = s.painter.find_missing(s.terminal)
+    if missing.is_empty() { return }
+    let glyphs = missing.to_vec()
+    let end = std.perf.now_ns() + MAX_GLYPH_TIME
+    for glyph in glyphs {
+        if std.perf.now_ns() > end {
+            s.painter.postpone(glyph)
+            s.has_glyphs_left = true
+        } else { supply_glyph(mut s, glyph) }
+    }
+    s.font_search.start()
+}
+
+priv fn supply_glyph(mut s: Session, glyph: larp.render.Missing)
+    needs { larp.platform.Desktop } {
+    let single = [glyph.cell.character()]
+    let parts: [u32] = if glyph.cell.is_cluster() { s.terminal.parts_of(glyph.cell) }
+        else { single }
+    match s.font.draw(mut s.font_search, parts, glyph.style, glyph.cells, mut s.image) {
+        .Covered => s.painter.add_glyph(glyph, s.image.mask)
+        .Coloured => s.painter.add_coloured_glyph(glyph, s.image.colours)
+        .Later => s.painter.postpone(glyph)
+        .Nowhere => s.painter.add_placeholder(glyph)
+    }
+}

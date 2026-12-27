@@ -12,4 +12,7 @@ Ideas and open points that are not stories yet. A refined entry becomes a story 
 - A theme that builds on `larp-light` or another theme, for example with `base = "larp-light"`.
 - Blinking text (SGR 5), perhaps as a setting. Found during S013.
 - Swapping bold and brighter colours, as some themes for other terminals expect. Found during S013.
+- Exact places for accents and right-to-left or joined scripts; needs HarfBuzz and an ADR. Found during S014.
+- Tell programs that joined emoji count as one character (private mode 2027). Found during S014.
+- Emoji fonts of the kind COLR version 1. Found during S014.
 - Settings for the size of a new window and for the rows that one notch of the wheel moves.

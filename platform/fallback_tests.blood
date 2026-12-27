@@ -1,0 +1,182 @@
+namespace larp.platform
+
+/// Draws like the event loop does: asks again after each answer of the search.
+priv fn draw_patiently(
+    mut f: Font, mut search: FontSearch, text: str, cells: u64, mut image: GlyphImage
+) -> Drawn needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } {
+    let parts: Vec<u32> = []
+    for c in text.chars() { parts.push(c.to_u64().to_u32()) }
+    for _ in 0..500 {
+        let drawn = f.draw(mut search, parts, larp.core.FontStyle {}, cells, mut image)
+        if drawn != .Later { return drawn }
+        search.start()
+        let files = [CPoll { file: search.watcher, events: 1, results: 0 }]
+        let _ = System.poll(mut files, 1, 2000)
+        let _ = search.take_answers()
+    }
+    .Later
+}
+
+/// The sum of all pixels between two rows.
+priv fn covered_rows(image: GlyphImage, width: u64, from: u64, to: u64) -> u64 {
+    let sum: u64 = 0
+    for i in from * width..to * width { sum = sum + image.mask[i].to_u64() }
+    sum
+}
+
+test "S014 a character of another font is found without waiting for it" {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
+        let font = open_font(find_font("monospace")?, "monospace", 20.0)?
+        let search = new_font_search()
+        let image = new_glyph_image()
+        // Asking takes no time worth noting, whatever fonts there are.
+        let before = std.perf.now_ns()
+        let first = font.draw(mut search, [0x4e00], larp.core.FontStyle {}, 2, mut image)
+        let time = std.perf.now_ns() - before
+        let drawn = draw_patiently(mut font, mut search, "\u{4e00}", 2, mut image)
+        let width = font.cell().width * 2
+        let height = font.cell().height
+        let sum = if drawn == .Covered { covered_rows(image, width, 0, height) } else { 1 }
+        // Nobody has this one: it is no character and never will be.
+        let nothing = draw_patiently(mut font, mut search, "\u{1ffff}", 1, mut image)
+        // The end of the process comes after its last answer.
+        for _ in 0..100 {
+            if search.process < 0 { break }
+            let files = [CPoll { file: search.watcher, events: 1, results: 0 }]
+            let _ = System.poll(mut files, 1, 100)
+            let _ = search.take_answers()
+        }
+        let is_idle = search.process < 0 && search.wishes.is_empty()
+        search.close()
+        font.close()
+        assert first == .Later || first == .Covered
+        assert time < 3000000
+        // Where no such font is installed, there is a placeholder.
+        assert drawn != .Later && sum > 0
+        assert nothing == .Nowhere
+        assert is_idle
+    }
+}
+
+test "S014 an emoji has colours, also when it is joined from several" {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
+        let font = open_font(find_font("monospace")?, "monospace", 20.0)?
+        let search = new_font_search()
+        let image = new_glyph_image()
+        let kinds: Vec<Drawn> = []
+        let pictures: Vec<Vec<u32>> = []
+        for text in [
+            "\u{1f469}", "\u{1f469}\u{1f3fd}", "\u{1f469}\u{200d}\u{1f4bb}"
+            "\u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}", "\u{1f1e9}\u{1f1ea}", "\u{1f1e9}"
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{2764}\u{fe0f}"
+        ] {
+            kinds.push(draw_patiently(mut font, mut search, text, 2, mut image))
+            pictures.push(image.colours[..].to_vec())
+        }
+        let has_colours = font.others.len() > 0 && font.others[0].has_colours
+        search.close()
+        font.close()
+        // Without a font for emoji there is nothing to compare.
+        if has_colours {
+            for i in 0..kinds.len() {
+                if i == 5 { continue }
+                assert kinds[i] == .Coloured
+                assert pictures[i].any(|pixel| pixel >> 24 == 255)
+                for k in 0..i { if k != 5 { assert pictures[i] != pictures[k] } }
+            }
+        }
+    }
+}
+
+test "S014 accents stand above their letter and do not touch it" {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
+        let font = open_font(find_font("monospace")?, "monospace", 24.0)?
+        let search = new_font_search()
+        let image = new_glyph_image()
+        let width = font.cell().width
+        let base = font.cell().baseline
+        let height = font.cell().height
+        let sums: Vec<(u64, u64)> = []
+        for text in ["e", "e\u{301}", "e\u{301}\u{308}", "e\u{323}", "e\u{200b}"] {
+            let _ = draw_patiently(mut font, mut search, text, 1, mut image)
+            sums.push((
+                covered_rows(image, width, 0, base / 2), covered_rows(image, width, base + 1, height)
+            ))
+        }
+        search.close()
+        font.close()
+        assert sums[1].0 > sums[0].0 && sums[1].1 == sums[0].1
+        assert sums[2].0 > sums[1].0
+        assert sums[3].0 == sums[0].0 && sums[3].1 > sums[0].1
+        assert sums[4] == sums[0]
+    }
+}
+
+test "S014 an accent moves to the middle of its letter and above tall ones" {
+    let cell = CellSize { width: 10, height: 24, baseline: 18 }
+    let small = Extent { left: 1, right: 9, top: 9, bottom: 18 }
+    let tall = Extent { left: 1, right: 9, top: 5, bottom: 18 }
+    let accent = Extent { left: -7, right: -3, top: 4, bottom: 7 }
+    assert mark_shift(cell, small, accent) == (10i64, 0i64)
+    assert mark_shift(cell, tall, accent) == (10i64, -3i64)
+    // There is no room above, so it stops at the edge.
+    assert mark_shift(cell, Extent { top: 1, ..tall }, accent) == (10i64, -4i64)
+    // One below stays below.
+    let below = Extent { left: 3, right: 5, top: 20, bottom: 22 }
+    assert mark_shift(cell, small, below) == (1i64, 0i64)
+}
+
+test "S014 a picture becomes smaller, keeps its shape and lies in the middle" {
+    let red: u32 = 0xffff0000
+    let source = Vec.filled<u32>(40 * 20, red)
+    let out = Vec.filled<u32>(10 * 12, 0)
+    fit_picture(source, 40, mut out, 10)
+    // 10 pixels wide, so 5 high.
+    for y in 0..12u64 {
+        for x in 0..10u64 {
+            assert out[y * 10 + x] == if y >= 3 && y < 8 { red } else { 0 }
+        }
+    }
+    // A small one does not grow, and half covered stays half covered.
+    let small = Vec.filled<u32>(4, 0x80400000)
+    let room = Vec.filled<u32>(16, 0)
+    fit_picture(small, 2, mut room, 4)
+    assert room[5] == 0x80400000 && room[0] == 0 && room[10] == 0x80400000
+    let mixed: Vec<u32> = [0xff000000, 0, 0, 0xff000000]
+    let one = Vec.filled<u32>(1, 0)
+    fit_picture(mixed, 2, mut one, 1)
+    assert one[0] == 0x80000000
+}
+
+/// A table with one lookup: the glyphs 5 6 7 become 50, and 5 6 become 40.
+priv const RULES: [u8; 52] = [
+    0, 1, 0, 0, 0, 0, 0, 0, 0, 10, 0, 1, 0, 4, 0, 4, 0, 0, 0, 1, 0, 8, 0, 1, 0, 8, 0, 1, 0, 14, 0, 1
+    0, 1, 0, 5, 0, 2, 0, 6, 0, 14, 0, 50, 0, 3, 0, 6, 0, 7, 0, 40
+]
+
+test "S014 rules of a font join glyphs" {
+    let table = RULES[..].to_vec()
+    for byte in [0u8, 2, 0, 6] { table.push(byte) }
+    assert join_glyphs(table, [5, 6, 7]) == [50u32]
+    assert join_glyphs(table, [5, 6]) == [40u32]
+    assert join_glyphs(table, [5, 6, 8]) == [40u32, 8]
+    assert join_glyphs(table, [6, 5]) == [6u32, 5]
+    assert join_glyphs([], [5, 6]) == [5u32, 6]
+}
+
+test "S014 a broken table of rules does no harm" {
+    let rng = std.rand.seeded(14)
+    for _ in 0..300 {
+        let table = RULES[..].to_vec()
+        for byte in [0u8, 2, 0, 6] { table.push(byte) }
+        for _ in 0..3 {
+            let at = rng.range_u64(8, table.len())
+            table[at] = rng.range_u64(0, 256).to_u8()
+        }
+        table.truncate(rng.range_u64(0, table.len() + 1))
+        assert join_glyphs(table, [5, 6, 7, 5, 6]).len() <= 5
+    }
+    // Everything points to itself, as often as numbers allow.
+    let endless = Vec.filled<u8>(65536, 0xff)
+    assert join_glyphs(endless, [5, 6, 7]).len() <= 3
+}

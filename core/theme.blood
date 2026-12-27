@@ -32,6 +32,9 @@ pub struct Theme {
     pub dim_strength: u64
     pub frame_thickness: u64
     pub frame_heavy: u64
+    /// The frame in place of a character that no font has.
+    pub placeholder_thickness: u64
+    pub placeholder_margin: u64
     pub notice: u32
     pub notice_text: u32
     /// The question before several lines are pasted.
@@ -59,6 +62,7 @@ pub fn dark_theme() -> Theme {
         selection: 0x2f4467, selection_text: 0xd5d9e3
         underline_thickness: 1, underline_position: 14, strike_thickness: 1, strike_position: 32
         dim_strength: 60, frame_thickness: 1, frame_heavy: 3
+        placeholder_thickness: 1, placeholder_margin: 1
         indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
         notice_text: 0xf6e7bd, question: 0x57272c, question_text: 0xfbd9dc, padding: 8
     }
@@ -130,6 +134,12 @@ priv fn theme_from(mut r: ValueReader) -> Theme {
         dim_strength: read_whole(mut r, "dim.strength", d.dim_strength, 0, 100)
         frame_thickness: read_whole(mut r, "frames.thickness", d.frame_thickness, 1, 20)
         frame_heavy: read_whole(mut r, "frames.heavy_thickness", d.frame_heavy, 1, 40)
+        placeholder_thickness: read_whole(
+            mut r, "placeholder.thickness", d.placeholder_thickness, 1, 20
+        )
+        placeholder_margin: read_whole(
+            mut r, "placeholder.margin", d.placeholder_margin, 0, 20
+        )
         notice: read_colour(mut r, "notice.background", d.notice)
         notice_text: read_colour(mut r, "notice.text", d.notice_text)
         question: read_colour(mut r, "question.background", d.question)

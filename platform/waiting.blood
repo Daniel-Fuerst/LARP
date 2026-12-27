@@ -17,6 +17,8 @@ pub struct Ready {
     pub files: bool = false
     /// Text for or from other programs can move on.
     pub texts: bool = false
+    /// A search for fonts has answers.
+    pub fonts: bool = false
 }
 
 pub linear struct Waiter {
@@ -30,6 +32,7 @@ priv const ID_OUTPUT: u32 = 2
 priv const ID_ENDED: u32 = 3
 priv const ID_FILES: u32 = 4
 priv const ID_TEXTS: u32 = 5
+priv const ID_FONTS: u32 = 6
 
 pub fn new_waiter(w: Window, s: Shell) -> Waiter needs { System, Wayland } fails { WindowError } {
     try {
@@ -55,6 +58,15 @@ pub fn Waiter.add_files(waiter: Waiter, files: FileWatcher) -> bool needs { Syst
     } catch { std.os.Errno { .. } => false }
 }
 
+/// Also waits for fonts that are found. If that fails, their characters get a placeholder.
+pub fn Waiter.add_font_search(waiter: Waiter, s: FontSearch) -> bool needs { System } {
+    if s.watcher < 0 { return false }
+    try {
+        watch_file(waiter.file, EPOLL_CTL_ADD, s.watcher, ID_FONTS, EPOLLIN)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
 priv fn watch_file(waiter: i32, action: i32, file: i32, id: u32, events: u32)
     needs { System } fails { std.os.Errno } {
     let _ = System.epoll_ctl(waiter, action, file, CEpollEvent { words: [events, id, 0] })?
@@ -74,8 +86,8 @@ pub fn Waiter.follow_input(mut waiter: Waiter, s: Shell) needs { System } {
 
 /// Waits until something happens or the time is over. A negative time waits without end.
 pub fn Waiter.wait(waiter: Waiter, milliseconds: i32) -> Ready needs { System } {
-    let events: [CEpollEvent; 6] = [CEpollEvent { words: [0; 3] }; 6]
-    let n = try { System.epoll_wait(waiter.file, mut events, 6, milliseconds)? } catch {
+    let events: [CEpollEvent; 7] = [CEpollEvent { words: [0; 3] }; 7]
+    let n = try { System.epoll_wait(waiter.file, mut events, 7, milliseconds)? } catch {
         // A signal. The caller comes back anyway.
         std.os.Errno { .. } => 0
     }
@@ -86,6 +98,7 @@ pub fn Waiter.wait(waiter: Waiter, milliseconds: i32) -> Ready needs { System } 
             2 => ready.output = true
             4 => ready.files = true
             5 => ready.texts = true
+            6 => ready.fonts = true
             _ => ready.ended = true
         }
     }

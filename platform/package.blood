@@ -8,7 +8,7 @@ Package {
             "open", "close", "read", "write", "fcntl", "poll", "ioctl"
             "posix_openpt", "grantpt", "unlockpt", "ptsname_r"
             "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
-            "sigfillset", "signal", "kill", "waitpid", "pidfd_open"
+            "sigfillset", "fork", "_exit", "signal", "kill", "waitpid", "pidfd_open"
             "getuid", "getpid", "mkdir", "getpwuid", "strlen", "realloc", "memcpy"
             "larp_on_event", "larp_event_callback", "larp_interface"
             "larp_interface_name", "FT_*", "xkb_*", "Fc*", "wl_display_*", "wl_proxy_*"

@@ -149,7 +149,9 @@ Ctrl.
 - xterm was not available for a direct comparison. The expected results come from knowledge of its
   behaviour, not from running it. S017 checks against `vttest`.
 - Other questions, such as `CSI > c`, get no answer, see [unrefined.md](stories/unrefined.md).
-- Characters without width, such as combining accents, are left out until S014.
+- Characters without width, such as combining accents, join the character before the cursor. So do skin
+  tones, the second letter of a flag, and an emoji after a joiner (S014). Without a character before the
+  cursor they are left out.
 - `CSI ? 12 h` and `l` (blinking) have no effect. Many programs send them without being asked, which would
   overrule the user's setting.
 - The mouse formats 1005 and 1015 and the mode 9 are not supported, see S012.

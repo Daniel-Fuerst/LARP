@@ -72,6 +72,10 @@ pub struct Terminal {
     priv has_long_mouse_format: bool
     priv reports_focus: bool
     priv clipboard_wish: Option<ClipboardWish>
+    priv clusters: ClusterTable
+    /// Characters from this one on may belong to the last one: all after a joiner, otherwise only
+    /// those from the letters for flags on.
+    priv joins_from: u32
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -98,7 +102,8 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         columns: w, rows: h, parser: new_parser(),
         grid: new_grid(w, h, std.num.min(limit, MAX_HISTORY))
         hidden_grid: new_grid(w, h, 0), is_alternate: false, changed: Vec.filled<bool>(h, true)
-        styles: new_style_table(style_limit)
+        styles: new_style_table(style_limit), clusters: new_cluster_table()
+        joins_from: FIRST_FLAG_LETTER
         renumbered: Vec.filled<u32>(style_limit, 0), pen: Style.plain(), pen_number: .None
         blank: .None, cursor: home.cursor, saved: home, hidden_saved: home, top: 0, bottom: h
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
@@ -210,8 +215,9 @@ priv fn print_text(mut t: Terminal, text: [u8]) {
 priv fn print_character(mut t: Terminal, character: u32) {
     let c = if draws_lines(t.charsets) { line_drawing(character) } else { character }
     let width = width_of(c)
-    // S014 adds combined characters. Until then they are left out, so that columns stay right.
-    if width == 0 || width > t.columns { return }
+    if width == 0 || c >= t.joins_from || width > t.columns {
+        if join_with_last(mut t, c, width) || width > t.columns { return }
+    }
     if width == 2 && t.cursor.column == t.columns - 1 {
         if !t.wraps { return }
         if !t.cursor.wraps_next { leave_gap(mut t) }
@@ -244,8 +250,9 @@ priv fn leave_gap(mut t: Terminal) {
 
 @inline(always)
 priv fn width_of(c: u32) -> u64 {
-    // Everything below the combining accents is one cell wide, and most output is.
-    if c < 0x300 { return 1 }
+    // Everything below the combining accents is one cell wide, and most output is. So are Greek and
+    // Cyrillic letters, and frames and blocks. A test compares that with the standard library.
+    if c < 0x300 || c >= 0x370 && c < 0x483 || c >= 0x2500 && c < 0x25a0 { return 1 }
     if std.text.Char.check(c) is .Some(valid) { std.text.char_width(valid) } else { 1 }
 }
 

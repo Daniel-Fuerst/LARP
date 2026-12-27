@@ -150,8 +150,8 @@ priv fn kind_of(t: Terminal, place: u64) -> CharacterKind {
     let cell = cell_of(t, place)
     // Both halves of a wide character count alike, and so does a gap before one.
     if cell.is_tail() || is_gap(cell) { return .Word }
-    let c = cell.character()
-    if c == ' ' || c == 0 { return .Space }
+    let c = first_part(t, cell)
+    if (c == ' ' && !cell.is_cluster()) || c == 0 { return .Space }
     if c >= 0x2500 && c < 0x2580 { return .Sign }
     if c < 0x80 {
         for i in 0..WORD_ENDS.len() { if WORD_ENDS.byte(i).to_u32() == c { return .Sign } }
@@ -178,7 +178,9 @@ pub fn Terminal.selected_text(t: Terminal) -> str {
             }
             for _ in 0..spaces { out.push_byte(' ') }
             spaces = 0
-            push_utf8(mut out, c)
+            if cell.is_cluster() {
+                for part in t.parts_of(cell) { push_utf8(mut out, part) }
+            } else { push_utf8(mut out, c) }
         }
         if row < span.to / t.columns && !has_wrapped(t, row) {
             spaces = 0
@@ -237,7 +239,14 @@ priv fn text_number(t: Terminal, span: Span, row: u64) -> u64 {
     let cells = numbered_start(t, row)
     let number: u64 = 0xcbf29ce484222325
     for place in std.num.max(span.from, start)..std.num.min(span.to + 1, start + t.columns) {
-        number = (number ^ t.grid.cells[cells + place - start].character().to_u64()) * 0x100000001b3
+        let cell = t.grid.cells[cells + place - start]
+        if cell.is_cluster() {
+            // Their numbers can change while the text stays the same.
+            for part in t.parts_of(cell) { number = next_number(number, part) }
+        } else { number = next_number(number, cell.character()) }
     }
     number
 }
+
+@inline(always) @overflow(wrap)
+priv fn next_number(number: u64, c: u32) -> u64 { (number ^ c.to_u64()) * 0x100000001b3 }

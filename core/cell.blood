@@ -2,7 +2,7 @@ namespace larp.core
 
 /// One cell of the screen, packed into 8 bytes: character, width and a reference to a style. Cells
 /// are copied and filled in bulk, so they contain no pointers.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Show)
 pub struct Cell { priv bits: u64 }
 
 // Bits 0 to 20 hold the character, 21 and 22 the width, 23 marks a gap, 32 to 63 the style.
@@ -33,7 +33,17 @@ priv fn with_style(cell: Cell, style: u32) -> Cell {
     Cell { bits: (cell.bits & 0xffffffff) | (style.to_u64() << 32) }
 }
 
-/// The character. A space if nothing was printed here.
+priv fn with_character(cell: Cell, character: u32) -> Cell {
+    Cell { bits: (cell.bits & ~CHARACTER_BITS) | character.to_u64() }
+}
+
+/// The character is made of several code points, which `Terminal.parts_of` knows.
+@inline(always)
+pub fn Cell.is_cluster(c: Cell) -> bool { c.character() >= FIRST_CLUSTER }
+
+/// The code point. A space if nothing was printed here. If `is_cluster` says so, it is only a number
+/// that stands for several.
+@inline(always)
 pub fn Cell.character(c: Cell) -> u32 { (c.bits & CHARACTER_BITS).to_u32() }
 
 /// The number of the style. It only has a meaning for the terminal the cell belongs to, and only

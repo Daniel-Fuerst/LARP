@@ -77,6 +77,8 @@ pub extern service System {
         attributes: CSpawnAttributes, @ptr arguments: [u64], @ptr environment: [u64]
     ) -> i32 = "posix_spawnp"
 
+    fn fork() -> i32 = "fork"
+    fn exit_now(status: i32) = "_exit"
     fn sigfillset(mut set: CSignalSet) -> i32 = "sigfillset"
     fn signal(number: i32, handler: u64) -> u64 = "signal"
     fn kill(process: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"

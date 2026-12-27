@@ -114,8 +114,9 @@ test "S001 overwriting half of a wide character removes both halves" {
     assert_screen(run(6, 1, "一二三\x1b[1;4H\x1b[K"), "一", 0, 3)
 }
 
-test "S001 characters without width change nothing" {
-    assert_screen(run(5, 1, "e\u{301}x\u{200d}y"), "exy", 0, 3)
+test "S001 characters without width take no cell" {
+    let t = run(5, 1, "e\u{301}x\u{200d}y")
+    assert t.cursor().column == 3 && t.cell(0, 2).character() == 'y'
 }
 
 test "S001 a screen of one cell" {

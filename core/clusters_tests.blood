@@ -1,0 +1,150 @@
+namespace larp.core
+
+/// The parts of the character in a cell of the first row, as text.
+priv fn shown_text(t: Terminal, column: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let cell = t.cell(0, column)
+    if cell.is_cluster() { for part in t.parts_of(cell) { push_utf8(mut out, part) } }
+    else { push_utf8(mut out, cell.character()) }
+    out.to_str() ?? ""
+}
+
+test "S014 combined characters are one character in the cells the standard library says" {
+    for text in [
+        "e\u{301}", "a\u{308}\u{304}", "\u{4e00}", "\u{1f600}", "\u{1f44d}\u{1f3fd}"
+        "\u{1f1e9}\u{1f1ea}", "\u{2764}\u{fe0f}", "1\u{fe0f}\u{20e3}", "\u{26a1}"
+        "\u{1100}\u{1161}"
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}"
+        "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}", "\u{2764}\u{fe0f}\u{200d}\u{1f525}"
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}", "\u{304b}\u{3099}"
+    ] {
+        let t = Terminal.new(20, 2)
+        t.feed(std.bytes.of_str("${text}x"))
+        let width = std.text.grapheme_width(text)
+        assert shown_text(t, 0) == text
+        assert t.cell(0, 0).is_wide() == (width == 2)
+        assert t.cell(0, width).character() == 'x'
+        assert t.cursor().column == width + 1
+        // Byte by byte it is the same.
+        let u = Terminal.new(20, 2)
+        for byte in std.bytes.of_str("${text}x") { u.feed([byte]) }
+        assert shown_text(u, 0) == text && u.cursor() == t.cursor()
+    }
+}
+
+test "S014 characters that do not belong together stay apart" {
+    let t = Terminal.new(20, 2)
+    // Two flags, two emoji, and a joiner before a letter.
+    t.feed("\u{1f1e9}\u{1f1ea}\u{1f1eb}\u{1f1f7}a\u{1f600}\u{1f468}\u{200d}b")
+    assert shown_text(t, 0) == "\u{1f1e9}\u{1f1ea}" && shown_text(t, 2) == "\u{1f1eb}\u{1f1f7}"
+    assert shown_text(t, 4) == "a" && shown_text(t, 5) == "\u{1f600}"
+    assert shown_text(t, 7) == "\u{1f468}\u{200d}" && shown_text(t, 9) == "b"
+}
+
+test "S014 an accent at the edge of the screen or without a letter" {
+    let t = Terminal.new(3, 2)
+    t.feed("\u{301}abc\u{301}d")
+    assert shown_text(t, 0) == "a" && shown_text(t, 2) == "c\u{301}"
+    assert t.is_wrapped(0) && t.cell(1, 0).character() == 'd'
+    // There is no second cell for the emoji any more.
+    t.feed("\r\u{1b}[Hab\u{2764}\u{fe0f}")
+    assert !t.cell(0, 2).is_wide() && shown_text(t, 2) == "\u{2764}\u{fe0f}"
+    // One that becomes wide cuts the wide character after it.
+    let u = Terminal.new(6, 1)
+    u.feed("a\u{4e00}\r\u{2764}\u{fe0f}")
+    assert u.cell(0, 0).is_wide() && u.cell(0, 1).is_tail() && !u.cell(0, 2).is_tail()
+    assert u.cell(0, 2).character() == ' '
+}
+
+test "S014 accents keep the style and end where nobody can read them" {
+    let t = Terminal.new(4, 1)
+    t.feed("\u{1b}[31me\u{1b}[32m\u{301}")
+    assert t.style_of(t.cell(0, 0)).foreground == Colour.Palette { number: 1 }
+    for _ in 0..100 { t.feed("\u{302}") }
+    assert t.parts_of(t.cell(0, 0)).len() == MAX_PARTS
+    assert t.cursor().column == 1
+}
+
+test "S014 combined characters are selected and copied unchanged" {
+    let t = Terminal.new(12, 2)
+    let text = "le\u{301}on\u{303} \u{1f468}\u{200d}\u{1f467}"
+    t.feed(std.bytes.of_str(text))
+    t.start_selection(0, 0, .Line)
+    assert t.selected_text() == text
+    t.start_selection(0, 2, .Word)
+    assert t.selected_text() == "le\u{301}on\u{303}"
+}
+
+/// Code points for combination number `n`, which differ for all below 40,000.
+priv fn combination(n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_utf8(mut out, 'a' + (n % 20).to_u32())
+    push_utf8(mut out, 0x300 + (n / 20 % 60).to_u32())
+    push_utf8(mut out, 0x300 + (n / 1200).to_u32())
+    out.to_str() ?? ""
+}
+
+test "S014 more combinations than there is room for keep the newest ones" {
+    let t = Terminal.with_history(10, 4, 5000)
+    // The combinations of two parts on the way take room, too.
+    for n in 0..MAX_CLUSTERS - 2000 { t.feed(std.bytes.of_str(combination(n))) }
+    assert t.clusters_version() == 0
+    t.feed("\r\nq\u{327}q\r\n")
+    t.start_selection(2, 0, .Line)
+    assert t.selected_text() == "q\u{327}q"
+    for n in MAX_CLUSTERS - 2000..MAX_CLUSTERS + 1000 {
+        t.feed(std.bytes.of_str(combination(n)))
+        let column = t.cursor().column
+        let last = if t.cursor.wraps_next { column } else { column - 1 }
+        assert t.parts_of(t.cell(t.cursor().row, last)).len() == 3
+    }
+    assert t.clusters_version() == 1
+    // The selected line went up with the text and still has its accent.
+    assert t.selected_text() == "q\u{327}q"
+    // The oldest text lost its accents, but no letter.
+    let _ = t.scroll_view(100000)
+    assert t.cell(0, 0).character() == 'a' && t.cell(0, 1).character() == 'b'
+}
+
+test "S014 any mix of parts leaves whole characters and a cursor on the screen" {
+    let parts: [u32; 14] = [
+        'a', ' ', 0x301, 0x200d, 0xfe0f, 0x1f468, 0x1f3fd, 0x1f1e9, 0x1f1ea, 0x4e00, 0x20e3, 0x2764
+        0x200b, 0x1100
+    ]
+    let rng = std.rand.seeded(14)
+    for _ in 0..200 {
+        let columns = 2 + rng.range_u64(0, 9)
+        let t = Terminal.with_history(columns, 3, 5)
+        for _ in 0..60 {
+            let out = std.bytes.Bytes.new()
+            match rng.range_u64(0, 12) {
+                0 => out.push_str("\u{1b}[${rng.range_u64(0, 4)};${rng.range_u64(0, 12)}H")
+                1 => out.push_str("\u{1b}[4h")
+                2 => out.push_str("\u{1b}[4l\r\n")
+                3 => t.resize(2 + rng.range_u64(0, 9), 3)
+                _ => push_utf8(mut out, parts[rng.range_u64(0, 14)])
+            }
+            t.feed(out.view_of())
+        }
+        assert t.cursor().column < t.columns() && t.cursor().row < 3
+        for row in 0..3u64 {
+            for column in 0..t.columns() {
+                let cell = t.cell(row, column)
+                let is_followed = column + 1 < t.columns() && t.cell(row, column + 1).is_tail()
+                assert cell.is_wide() == is_followed
+                if cell.is_cluster() { assert t.parts_of(cell).len() > 1 }
+            }
+        }
+    }
+}
+
+test "S014 every character has the width of the standard library" {
+    let wrong: u32 = 0
+    for c in 0x20u32..0x20000 {
+        if c >= 0x7f && c < 0xa0 { continue }
+        if std.text.Char.check(c) is .Some(valid) {
+            if width_of(c) != std.text.char_width(valid) { wrong = c }
+        }
+    }
+    assert wrong == 0
+}

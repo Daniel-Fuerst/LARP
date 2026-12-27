@@ -17,12 +17,20 @@ priv fn form_of(style: larp.core.Style) -> u32 {
 priv fn is_space(key: u32) -> bool { key & KEY_CHARACTER == ' ' }
 
 @derive(Copy)
-priv struct Glyph { start: u64, cells: u64 }
+priv struct Glyph {
+    /// Where its image begins in `masks`, or with the bit `IN_COLOURS` in `colours`.
+    start: u64
+    cells: u64
+}
+priv const IN_COLOURS: u64 = 1u64 << 63
 
 priv struct GlyphCache {
     cell_width: u64
     cell_height: u64
     masks: Vec<u8>
+    /// Images that have colours of their own, such as emoji. The highest 8 bits of a pixel say how
+    /// much it covers, and its colours are already multiplied with that.
+    colours: Vec<u32>
     glyphs: Vec<Glyph>
     /// The glyph of each ASCII character plus one, or zero, for each style. Most text is ASCII.
     ascii: Vec<u32>
@@ -35,7 +43,7 @@ priv const MAX_MASK_BYTES: u64 = 16777216
 
 priv fn new_glyph_cache(cell_width: u64, cell_height: u64) -> GlyphCache {
     GlyphCache {
-        cell_width, cell_height, masks: [], glyphs: [], ascii: Vec.filled<u32>(512, 0)
+        cell_width, cell_height, masks: [], colours: [], glyphs: [], ascii: Vec.filled<u32>(512, 0)
         others: Map.new<u32, u32>()
     }
 }
@@ -53,7 +61,7 @@ priv fn find_glyph(c: GlyphCache, key: u32) -> Option<Glyph> {
     if c.others.get_view(key) is .Some(number) { .Some(c.glyphs[number.to_u64()]) } else { .None }
 }
 
-priv fn is_cache_full(c: GlyphCache) -> bool { c.masks.len() > MAX_MASK_BYTES }
+priv fn is_cache_full(c: GlyphCache) -> bool { c.masks.len() + c.colours.len() * 4 > MAX_MASK_BYTES }
 
 priv fn enter_glyph(mut c: GlyphCache, key: u32, cells: u64, mask: [u8]) {
     let glyph = Glyph { start: c.masks.len(), cells }
@@ -64,4 +72,20 @@ priv fn enter_glyph(mut c: GlyphCache, key: u32, cells: u64, mask: [u8]) {
     } else {
         c.others.insert(key, c.glyphs.len().to_u32() - 1)
     }
+}
+
+/// Gives a character that has an image already one with colours.
+priv fn change_to_coloured(mut c: GlyphCache, key: u32, pixels: [u32]) {
+    let .Some(old) = find_glyph(c, key) else { return }
+    let start = c.colours.len()
+    for pixel in pixels[0..old.cells * c.cell_width * c.cell_height] { c.colours.push(pixel) }
+    let number = if key & KEY_CHARACTER < 128 { c.ascii[ascii_place(key)] - 1 }
+        else if c.others.get_view(key) is .Some(n) { n.to_u64().to_u32() } else { return }
+    c.glyphs[number.to_u64()] = Glyph { start: start | IN_COLOURS, cells: old.cells }
+}
+
+/// The character counts as missing again.
+priv fn forget_glyph(mut c: GlyphCache, key: u32) {
+    if key & KEY_CHARACTER < 128 { c.ascii[ascii_place(key)] = 0 }
+    else { let _ = c.others.remove(key) }
 }

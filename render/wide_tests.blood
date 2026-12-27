@@ -1,0 +1,63 @@
+namespace larp.render
+
+test "S014 an image with colours of its own lies on the background" {
+    for (text, cells) in [("\u{1f600}", 2u64), ("a\u{fe0f}", 1)] {
+        // In a terminal of one column there is only one cell for it.
+        let t = terminal_with(cells, 1, "\u{1b}[?25l\u{1b}[44m$text")
+        let p = test_painter(cells, 1)
+        let missing = p.find_missing(t)[..].to_vec()
+        assert missing.len() == 1 && missing[0].cells == cells
+        // Solid red, half covered white, and nothing.
+        let image = Vec.filled<u32>(cells * TEST_CELL_WIDTH * TEST_CELL_HEIGHT, 0)
+        image[0] = 0xffff0000
+        image[1] = 0x80808080
+        p.add_coloured_glyph(missing[0], image)
+        assert p.draw(t)
+        let blue = t.background_colour(t.style_of(t.cell(0, 0)))
+        let first = p.layout().width + 1
+        let half = p.pixels()[first + 1]
+        assert p.pixels()[first] == 0xff0000 && p.pixels()[first + 2] == blue
+        assert (half >> 16) == 0x80 + ((blue >> 16) * 127 + 127) / 255
+        assert p.find_missing(t).is_empty()
+    }
+}
+
+test "S014 a character that no font has gets an empty frame" {
+    let t = terminal_with(1, 1, "\u{1b}[?25l\u{10fffd}")
+    let p = test_painter(1, 1)
+    let missing = p.find_missing(t)[..].to_vec()
+    p.add_placeholder(missing[0])
+    assert p.draw(t)
+    let names = [(0x000000u32, "."), (0xffffffu32, "#")]
+    let lines = picture_of(p, names)
+    // The margin of the theme is one pixel, so of 4x5 pixels 2x3 are left.
+    assert lines[1..6].to_vec() == ["......", "..##..", "..##..", "..##..", "......"]
+}
+
+test "S014 a postponed character stays empty until it is asked for again" {
+    let t = terminal_with(2, 1, "\u{1b}[?25lA\u{4e00}")
+    let u = terminal_with(3, 1, "\u{1b}[?25lA\u{4e00}")
+    let p = test_painter(3, 1)
+    let missing = p.find_missing(u)[..].to_vec()
+    assert missing.len() == 2 && t.columns() == 2
+    p.add_glyph(missing[0], test_mask(0x41))
+    p.postpone(missing[1])
+    assert p.draw(u) && p.postponed_count() == 1
+    u.clear_changes()
+    // Nothing changes by itself, so an idle window stays idle.
+    assert p.find_missing(u).is_empty() && !p.draw(u)
+    p.retry_postponed()
+    let again = p.find_missing(u)[..].to_vec()
+    assert again == [missing[1]] && p.postponed_count() == 0
+    p.add_glyph(again[0], test_mask(0x4e00))
+    assert p.draw(u)
+}
+
+test "S014 a letter with an accent and one without have images of their own" {
+    let t = terminal_with(4, 1, "Ae\u{301}A\u{301}")
+    let p = test_painter(4, 1)
+    let missing = p.find_missing(t)[..].to_vec()
+    assert missing.len() == 3
+    assert t.parts_of(missing[1].cell).to_vec() == [0x65u32, 0x301]
+    assert t.parts_of(missing[2].cell).to_vec() == [0x41u32, 0x301]
+}

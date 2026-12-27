@@ -1,0 +1,202 @@
+// Looks for fonts with characters that the main font lacks. fontconfig takes about 15 ms for each,
+// so a second process asks it, and typing goes on. The answers come through a pipe.
+namespace larp.platform
+
+/// What was asked and what was found. A character with the bit `ASKS_COLOUR` stands for its image in
+/// colour.
+pub linear struct FontSearch {
+    /// Watches the pipe for the event loop. Negative without the help of the system.
+    priv watcher: i32
+    /// The process that searches and the pipe from it. Negative if none does.
+    priv process: i32
+    priv file: i32
+    /// Characters without an answer. The process looks for the first `asked` of them.
+    priv wishes: Vec<u32>
+    priv asked: u64
+    priv text: Vec<u8>
+    priv files: Vec<FontFile>
+    /// The number of the file for each character plus one, or zero if there is none.
+    priv answers: Map<u32, u32>
+}
+
+@derive(Copy)
+priv enum Answer { File { number: u64 }, Nowhere, Later }
+
+priv const ASKS_COLOUR: u32 = 0x200000
+
+/// One process looks for this many at most, so that the first answers come soon and a program that
+/// prints all characters there are does not keep the computer busy for long after its end.
+priv const MAX_ASKED: u64 = 16
+priv const MAX_WISHES: u64 = 64
+/// After this many, answers are forgotten and searched again if needed.
+priv const MAX_ANSWERS: u64 = 65536
+
+pub fn new_font_search() -> FontSearch needs { System } {
+    FontSearch {
+        watcher: try { System.epoll_create1(O_CLOEXEC)? } catch { std.os.Errno { .. } => -1 }
+        process: -1, file: -1, wishes: [], asked: 0, text: [], files: []
+        answers: Map.new<u32, u32>()
+    }
+}
+
+pub fn FontSearch.close(move s: FontSearch) needs { System } {
+    end_search(mut s)
+    let FontSearch { watcher, .. } = move s
+    if watcher >= 0 { let _ = System.close(watcher) }
+}
+
+/// What is known about a character. If nothing is, `start` looks for it.
+priv fn answer_for(mut s: FontSearch, wish: u32) -> Answer {
+    if s.answers.get_view(wish) is .Some(number) {
+        let n = number.to_u64()
+        return if n == 0 { Answer.Nowhere } else { Answer.File { number: n - 1 } }
+    }
+    let is_new = !s.wishes.contains(wish)
+    // Whoever does not fit asks again after the next answers.
+    if is_new && s.wishes.len() < MAX_WISHES { s.wishes.push(wish) }
+    .Later
+}
+
+priv fn note_answer(mut s: FontSearch, wish: u32, file: Option<FontFile>) {
+    if s.answers.len() >= MAX_ANSWERS { s.answers.clear() }
+    let .Some(found) = file else {
+        s.answers.insert(wish, 0)
+        return
+    }
+    for i in 0..s.files.len() {
+        if s.files[i] == found {
+            s.answers.insert(wish, i.to_u32() + 1)
+            return
+        }
+    }
+    s.files.push(FontFile { path: found.path.clone(), index: found.index })
+    s.answers.insert(wish, s.files.len().to_u32())
+}
+
+/// Begins to look for what was asked. Call it after drawing, so that one process gets all wishes of
+/// a frame.
+pub fn FontSearch.start(mut s: FontSearch) needs { Native, FontLibrary } {
+    if s.process >= 0 || s.wishes.is_empty() { return }
+    s.asked = std.num.min(s.wishes.len(), MAX_ASKED)
+    let ends = [0i32; 2]
+    let is_open = s.watcher >= 0 && try {
+        let _ = System.pipe2(mut ends, O_CLOEXEC)?
+        System.fcntl(ends[0], F_SETFL, O_RDONLY | O_NONBLOCK)? >= 0
+    } catch { std.os.Errno { .. } => false }
+    if !is_open {
+        give_up(mut s)
+        return
+    }
+    let process = System.fork()
+    if process == 0 {
+        // The copy of LARP. It writes its answers and ends without touching the window.
+        search_all(s.wishes[0..s.asked], ends[1])
+        System.exit_now(0)
+    }
+    let _ = System.close(ends[1])
+    if process < 0 {
+        let _ = System.close(ends[0])
+        give_up(mut s)
+        return
+    }
+    s.process = process
+    s.file = ends[0]
+    let _ = try {
+        watch_file(s.watcher, EPOLL_CTL_ADD, s.file, 0, EPOLLIN)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Without a second process nothing is found, and the characters get a placeholder.
+priv fn give_up(mut s: FontSearch) {
+    for i in 0..s.wishes.len() {
+        let wish = s.wishes[i]
+        note_answer(mut s, wish, .None)
+    }
+    s.wishes.clear()
+    s.asked = 0
+}
+
+/// One line for each wish: number and path of the font, or nothing.
+priv fn search_all(wishes: [u32], file: i32) needs { Native, FontLibrary } {
+    for wish in wishes {
+        let hex = std.text.fmt_hex_u64((wish & ~ASKS_COLOUR).to_u64(), 1)
+        let name = if wish & ASKS_COLOUR != 0 { "emoji:charset=$hex:color=true" }
+            else { "monospace:charset=$hex:color=false" }
+        let line = try {
+            let found = find_font(name)?
+            if found.path.contains("\n") { "\n" } else { "${found.index} ${found.path}\n" }
+        } catch { FontError { .. } => "\n" }
+        let _ = write_all(file, std.bytes.of_str(line))
+    }
+}
+
+/// A short line fits into the pipe at once.
+priv fn write_all(file: i32, bytes: [u8]) -> bool needs { System } {
+    try { System.write(file, bytes)? == bytes.len().to_i64() } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+/// Takes the answers that have arrived, without waiting. True if there were any.
+pub fn FontSearch.take_answers(mut s: FontSearch) -> bool needs { Native, FontLibrary } {
+    if s.process < 0 { return false }
+    let part: [u8; 4096] = [0; 4096]
+    let has_answers = false
+    loop {
+        let n = try { System.read(s.file, mut part)? } catch {
+            // Nothing more at the moment.
+            std.os.Errno { .. } => return has_answers
+        }
+        if n <= 0 { break }
+        for byte in part[0..n.to_u64()] {
+            if byte != '\n' {
+                s.text.push(byte)
+                continue
+            }
+            if take_line(mut s) { has_answers = true }
+        }
+    }
+    // The process has ended. What it did not answer, it could not.
+    while s.asked > 0 {
+        s.text.clear()
+        let _ = take_line(mut s)
+    }
+    end_search(mut s)
+    s.start()
+    true
+}
+
+/// The answer for the first wish. False if there is no wish.
+priv fn take_line(mut s: FontSearch) -> bool {
+    if s.asked == 0 { return false }
+    let wish = s.wishes[0]
+    let file = read_line(s.text)
+    note_answer(mut s, wish, file)
+    s.text.clear()
+    let rest = s.wishes[1..].to_vec()
+    s.wishes = rest
+    s.asked = s.asked - 1
+    true
+}
+
+priv fn read_line(line: [u8]) -> Option<FontFile> {
+    let text = try { std.bytes.to_str(line)? } catch { std.Malformed { .. } => return .None }
+    let space = try { text.find(" ")? } catch { std.NotFound { .. } => return .None }
+    let index = try { std.num.parse_u64(text[0..space])? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    .Some(FontFile { path: text[space + 1..].clone(), index })
+}
+
+priv fn end_search(mut s: FontSearch) needs { System } {
+    if s.process < 0 { return }
+    let status = CNumber { value: 0 }
+    let _ = try { System.kill(s.process, SIGKILL)? } catch { std.os.Errno { .. } => -1 }
+    // It is gone at once, so this does not wait in any way that could be felt.
+    let _ = try { System.waitpid(s.process, mut status, 0)? } catch { std.os.Errno { .. } => -1 }
+    let _ = System.close(s.file)
+    s.process = -1
+    s.file = -1
+}

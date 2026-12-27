@@ -37,7 +37,8 @@ priv fn fitting(space: u64, padding: u64, cell: u64) -> u64 {
 @derive(Copy, Eq, Show)
 pub struct Missing {
     priv key: u32
-    pub character: u32
+    /// `Terminal.parts_of` knows its parts if there are several.
+    pub cell: larp.core.Cell
     pub style: larp.core.FontStyle
     pub cells: u64
 }
@@ -49,6 +50,9 @@ pub struct Painter {
     priv cache: GlyphCache
     priv text_lines: TextLines
     priv missing: Vec<Missing>
+    /// Characters that stay empty until `retry_postponed`.
+    priv postponed: Vec<u32>
+    priv clusters_version: u64
     priv changed: Vec<Lines>
     /// Where the cursor is in the last frame.
     priv cursor: Option<ShownCursor>
@@ -68,8 +72,10 @@ pub struct Painter {
 
 pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
     Painter {
-        layout, text_lines: new_text_lines(layout, theme), theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
+        layout, text_lines: new_text_lines(layout, theme), theme
+        pixels: Vec.filled<u32>(layout.width * layout.height, 0)
         cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
+        postponed: [], clusters_version: 0
         cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None
         notice_text: "", notice: [], is_question: false
         colour_version: 0, blends: new_blends()
@@ -114,10 +120,11 @@ pub fn Painter.use_theme(mut p: Painter, move theme: larp.core.Theme) {
 priv fn forget_images(mut p: Painter) {
     p.cache = new_glyph_cache(p.layout.cell_width, p.layout.cell_height)
     p.text_lines = new_text_lines(p.layout, p.theme)
+    p.postponed.clear()
 }
 
 /// Lists the characters that `draw` needs and that have no image yet. The caller supplies each
-/// with `add_glyph`.
+/// with `add_glyph`, `add_coloured_glyph` or `add_placeholder`, or calls `postpone`.
 @inline(never)
 pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] from { p } {
     p.missing.clear()
@@ -127,8 +134,10 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
     p.indicator = indicator
     if t.colour_version() != p.colour_version { p.is_all_changed = true }
     p.colour_version = t.colour_version()
-    if is_cache_full(p.cache) {
+    if is_cache_full(p.cache) || t.clusters_version() != p.clusters_version {
+        p.clusters_version = t.clusters_version()
         p.cache = new_glyph_cache(p.layout.cell_width, p.layout.cell_height)
+        p.postponed.clear()
         p.is_all_changed = true
     }
     for row in 0..rows_shown(p, t) {
@@ -137,7 +146,7 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
         for column in 0..columns_shown(p, t) {
             let cell = t.cell(row, column)
             if cell.style_number() != look.style { look = look_of(t, cell) }
-            want_glyph(mut p, cell, cell.character() | look.form)
+            want_glyph(mut p, cell, cell.character() | (look.form & ~HAS_EFFECTS))
         }
     }
     for i in 0..p.notice.len() {
@@ -174,7 +183,7 @@ priv fn list_glyph(mut p: Painter, cell: larp.core.Cell, key: u32) {
     let style = larp.core.FontStyle {
         bold: key & KEY_BOLD != 0, italic: key & KEY_ITALIC != 0
     }
-    p.missing.push(Missing { key, character: cell.character(), style, cells })
+    p.missing.push(Missing { key, cell, style, cells })
 }
 
 /// Supplies an image: `cells` cells wide, one cell high, one byte per pixel, line by line.
@@ -183,6 +192,44 @@ pub fn Painter.add_glyph(mut p: Painter, glyph: Missing, mask: [u8]) {
     let size = found.cells * p.layout.cell_width * p.layout.cell_height
     let to = p.cache.masks.items.slice_mut(found.start, found.start + size)
     for i in 0..size { to[i] = mask[i] }
+}
+
+/// Supplies an image with colours of its own: 8 bits each for how much a pixel covers, red, green
+/// and blue, the last three already multiplied with the first.
+pub fn Painter.add_coloured_glyph(mut p: Painter, glyph: Missing, pixels: [u32]) {
+    change_to_coloured(mut p.cache, glyph.key, pixels)
+}
+
+/// No font has this character. It gets an empty frame.
+pub fn Painter.add_placeholder(mut p: Painter, glyph: Missing) {
+    let height = p.layout.cell_height
+    let width = glyph.cells * p.layout.cell_width
+    let margin = std.num.min(
+        scaled(p.layout, p.theme.placeholder_margin), (std.num.min(width, height) - 1) / 2
+    )
+    let line = margin + scaled(p.layout, p.theme.placeholder_thickness)
+    let mask = Vec.filled<u8>(width * height, 0)
+    for y in margin..height - margin {
+        for x in margin..width - margin {
+            let is_inside = x >= line && x + line < width && y >= line && y + line < height
+            if !is_inside { mask[y * width + x] = 255 }
+        }
+    }
+    p.add_glyph(glyph, mask)
+}
+
+/// Leaves the place of a character empty for now.
+pub fn Painter.postpone(mut p: Painter, glyph: Missing) { p.postponed.push(glyph.key) }
+
+/// How many places are empty for now.
+pub fn Painter.postponed_count(p: Painter) -> u64 { p.postponed.len() }
+
+/// The next `find_missing` lists the postponed characters again.
+pub fn Painter.retry_postponed(mut p: Painter) {
+    if p.postponed.is_empty() { return }
+    for key in p.postponed { forget_glyph(mut p.cache, key) }
+    p.postponed.clear()
+    p.is_all_changed = true
 }
 
 /// Draws everything that changed since the last call. False if there was nothing.
@@ -208,7 +255,7 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
                 continue
             }
             if cell.style_number() != look.style { look = look_of(t, cell) }
-            if look.has_effects {
+            if look.form & HAS_EFFECTS != 0 {
                 draw_effects(mut p, t, cell, row, column)
                 continue
             }
@@ -309,18 +356,19 @@ priv struct Look {
     style: u32
     text: u32
     background: u32
-    /// The part of the key of an image that says bold and italic.
+    /// The part of the key of an image that says bold and italic, or `HAS_EFFECTS`.
     form: u32
-    has_effects: bool
 }
+/// The style is more than colours and the choice of the font.
+priv const HAS_EFFECTS: u32 = 1u32 << 31
 
 @inline(always)
 priv fn look_of(t: larp.core.Terminal, cell: larp.core.Cell) -> Look {
     let style = t.style_of(cell)
     Look {
         style: cell.style_number(), text: t.text_colour(style)
-        background: t.background_colour(style), form: form_of(style)
-        has_effects: style.has_effects()
+        background: t.background_colour(style)
+        form: form_of(style) | (if style.has_effects() { HAS_EFFECTS } else { 0 })
     }
 }
 
@@ -386,6 +434,11 @@ priv fn paint_cell(
     if left >= right { return }
     let glyph = if is_space(key) { Option<Glyph>.None } else { find_glyph(p.cache, key) }
     if glyph is .Some(g) {
+        if g.start & IN_COLOURS != 0 {
+            // Not `g` itself, see `paint_coloured`.
+            paint_coloured(mut p, g.start, g.cells, lines, left, right, background)
+            return
+        }
         let blend = find_blend(mut p.blends, text, background)
         let stride = g.cells * cell_width
         let area = Area {
@@ -401,4 +454,20 @@ priv fn paint_cell(
             for pixel in mut line { pixel = background }
         }
     }
+}
+
+/// Gets single numbers instead of the glyph. That would have to be written to memory for every
+/// cell, also for those without colours, which made drawing 9 % slower.
+@inline(never)
+priv fn paint_coloured(
+    mut p: Painter, place: u64, cells: u64, lines: Lines, left: u64, right: u64, background: u32
+) {
+    let stride = cells * p.layout.cell_width
+    let area = Area {
+        left, top: lines.from, width: std.num.min(right - left, stride)
+        height: lines.to - lines.from
+    }
+    let start = place & ~IN_COLOURS
+    let image: [u32] = p.cache.colours.view_of()[start..start + stride * p.layout.cell_height]
+    blend_colours(mut p.pixels, p.layout.width, area, image, stride, background)
 }

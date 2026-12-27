@@ -477,3 +477,33 @@ test "S010 the pointer hides while typing and returns when the mouse moves" {
         assert shapes == [larp.core.PointerShape.Hidden, larp.core.PointerShape.Text]
     }
 }
+
+test "S014 thousands of new characters never hold up a turn and all appear" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // 1,900 different Chinese characters, which the main font lacks, and an emoji.
+        let print = "for (i = 0; i < 1900; i++) printf \"%c\", 19968 + i"
+        let script = "awk 'BEGIN { $print }'; printf '\\360\\237\\230\\200'; sleep 9"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        let longest: u64 = 0
+        let end = std.perf.now_ns() + 3000000000
+        let is_seen = false
+        while std.perf.now_ns() < end {
+            let before = std.perf.now_ns()
+            // It waits for 1 ms at most, so the rest is work.
+            assert take_turn(mut s, 1).is_none()
+            longest = std.num.max(longest, std.perf.now_ns() - before)
+            // The first frames only show empty places.
+            is_seen = s.frames > 5 && !s.has_glyphs_left && s.painter.postponed_count() == 0
+            if is_seen { break }
+        }
+        let frames = s.frames
+        assert run_for(mut s, 200).is_none()
+        let is_quiet = s.frames <= frames + 2
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert is_seen && is_quiet
+        // Drawing all of them takes several times as long.
+        assert longest < 40000000
+    }
+}

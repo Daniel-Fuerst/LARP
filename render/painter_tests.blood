@@ -105,9 +105,9 @@ test "S003 every missing character is asked for once" {
     let t = terminal_with(4, 2, "AAb \u{4e00}")
     let p = test_painter(4, 2)
     let style = larp.core.FontStyle {}
-    let a = Missing { key: 0x41, character: 0x41, style, cells: 1 }
-    let b = Missing { key: 0x62, character: 0x62, style, cells: 1 }
-    let c = Missing { key: 0x4e00, character: 0x4e00, style, cells: 2 }
+    let a = Missing { key: 0x41, cell: t.cell(0, 0), style, cells: 1 }
+    let b = Missing { key: 0x62, cell: t.cell(0, 2), style, cells: 1 }
+    let c = Missing { key: 0x4e00, cell: t.cell(1, 0), style, cells: 2 }
     assert p.find_missing(t) == [a, b, c]
     assert p.find_missing(t).len() == 0
 }
