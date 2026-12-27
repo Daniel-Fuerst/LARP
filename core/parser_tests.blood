@@ -1,0 +1,123 @@
+namespace larp.core
+
+/// Reads the input in pieces of `piece` bytes and writes down what the parser recognised. Text is
+/// written without marks between its parts, because where a run of text ends depends on the pieces.
+priv fn recognised(input: [u8], piece: u64) -> str {
+    let p = new_parser()
+    let out: str = ""
+    let from: u64 = 0
+    while from < input.len() {
+        let to = std.num.min(from + piece, input.len())
+        let at: u64 = 0
+        let part = input[from..to]
+        loop {
+            match read_next(mut p, part, mut at) {
+                .End => break
+                .Text { from: a, to: b } => out.push(std.bytes.to_str(part[a..b]) ?? "?")
+                .Character(c) => out.push("(${std.text.fmt_hex_u64(c.to_u64(), 1)})")
+                .Control(b) => out.push("<${b.to_u64()}>")
+                .Escape => out.push("[esc${sequence_text(p)}]")
+                .Csi => out.push("[csi${sequence_text(p)}]")
+            }
+        }
+        from = to
+    }
+    out
+}
+
+priv fn sequence_text(p: Parser) -> str {
+    let out: str = ""
+    for b in [p.marker, p.intermediate] {
+        if b != 0 { out.push(" ${b.to_u64()}") }
+    }
+    out.push(" ${p.final.to_u64()}")
+    for i in 0..p.count {
+        out.push(if is_sub_parameter(p, i) { ":" } else { " " })
+        out.push("${p.parameters[i].to_u64()}")
+    }
+    out
+}
+
+/// Every split of the input has to be recognised the same way.
+priv fn assert_recognised(input: [u8], expected: str) needs { std.test.Asserts } {
+    for piece in 1..input.len() + 1 {
+        std.r#test.assert_eq("pieces of $piece bytes", recognised(input, piece), expected)
+    }
+}
+
+test "S001 parser passes on text and control characters" {
+    assert_recognised(b"ab\r\ncd\x7f", "ab<13><10>cd")
+}
+
+test "S001 parser reads UTF-8" {
+    assert_recognised("aä€😀b", "a(e4)(20ac)(1f600)b")
+}
+
+test "S001 parser replaces invalid UTF-8" {
+    assert_recognised(b"a\x80b", "a(fffd)b")
+    assert_recognised(b"a\xffb", "a(fffd)b")
+    // Cut off by other text, by an escape sequence and by the start of another character.
+    assert_recognised(b"\xe2\x82b", "(fffd)b")
+    assert_recognised(b"\xe2\x82\x1b[m", "(fffd)[csi 109]")
+    assert_recognised(b"\xe2\xc3\xa4", "(fffd)(e4)")
+    // Too long, a surrogate and a number above the last character.
+    assert_recognised(b"\xc0\xaf", "(fffd)(fffd)")
+    assert_recognised(b"\xed\xa0\x80", "(fffd)(fffd)(fffd)")
+    assert_recognised(b"\xf4\x90\x80\x80", "(fffd)(fffd)(fffd)(fffd)")
+}
+
+test "S001 parser reads escape sequences" {
+    assert_recognised(b"\x1b7a", "[esc 55]a")
+    assert_recognised(b"\x1b(0", "[esc 40 48]")
+    assert_recognised(b"\x1b#8", "[esc 35 56]")
+}
+
+test "S001 parser reads control sequences" {
+    assert_recognised(b"\x1b[H", "[csi 72]")
+    assert_recognised(b"\x1b[3;14H", "[csi 72 3 14]")
+    assert_recognised(b"\x1b[;5H", "[csi 72 0 5]")
+    assert_recognised(b"\x1b[?25l", "[csi 63 108 25]")
+    assert_recognised(b"\x1b[!p", "[csi 33 112]")
+    assert_recognised(b"\x1b[38:2::1:2:3;4m", "[csi 109 38:2:0:1:2:3 4]")
+}
+
+test "S001 parser runs control characters inside a sequence" {
+    assert_recognised(b"\x1b[3\n;4H", "<10>[csi 72 3 4]")
+}
+
+test "S001 parser starts over when a sequence is cut off" {
+    assert_recognised(b"\x1b[3\x1b[4H", "[csi 72 4]")
+    assert_recognised(b"\x1b[3\x18a", "a")
+    assert_recognised(b"\x1b[3\x1aa", "a")
+    assert_recognised(b"\x1b[3\xc3\xa4", "(e4)")
+}
+
+test "S001 parser skips malformed control sequences" {
+    assert_recognised(b"\x1b[3?4Ha", "a")
+    assert_recognised(b"\x1b[ 3Ha", "a")
+    assert_recognised(b"\x1b[ !pa", "a")
+}
+
+test "S001 parser skips strings up to their end" {
+    assert_recognised(b"\x1b]0;title\x07a", "a")
+    assert_recognised(b"\x1b]0;title\x1b\\a", "[esc 92]a")
+    // Only an operating system command ends with the bell.
+    assert_recognised(b"\x1bPq\x07data\x1b\\a", "[esc 92]a")
+    assert_recognised(b"\x1b_x\x1b\\\x1b^x\x1b\\\x1bXx\x1b\\", "[esc 92][esc 92][esc 92]")
+    assert_recognised(b"\x1b]0;\xe2\x82\xac\x18a", "a")
+}
+
+test "S001 parser takes C1 characters like their escape sequences" {
+    assert_recognised(b"\xc2\x9b3H\xc2\x85", "[csi 72 3][esc 69]")
+}
+
+test "S001 parser limits numbers and their count" {
+    assert_recognised(b"\x1b[99999999999999999999H", "[csi 72 65535]")
+    let many: std.bytes.Bytes = std.bytes.Bytes.new()
+    many.push_str("\x1b[")
+    for _ in 0..100 { many.push_str("7;") }
+    many.push_str("Ha")
+    let text = recognised(many.view_of(), 1000)
+    assert text.ends_with("]a")
+    assert text.len() == "[csi 72]a".len() + MAX_PARAMETERS * 2
+}

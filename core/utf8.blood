@@ -1,0 +1,56 @@
+// Reads UTF-8 one byte at a time, so that a character may arrive in pieces. Invalid input is replaced
+// in the way the Unicode standard recommends: one replacement for each part that could not go on.
+namespace larp.core
+
+pub const REPLACEMENT: u32 = 0xfffd
+
+@derive(Copy)
+priv enum Utf8Step {
+    /// The byte belongs to a character that is not complete yet.
+    More
+    Done { character: u32 }
+    /// The bytes so far are invalid. This byte is not part of them and has to be read again.
+    BrokenBefore
+}
+
+@derive(Copy)
+priv struct Utf8Reader {
+    /// Bytes still missing. Zero between characters.
+    missing: u8 = 0
+    /// The range the next byte must lie in. It rules out overlong forms and surrogates early.
+    low: u8 = 0x80
+    high: u8 = 0xbf
+    character: u32 = 0
+}
+
+/// Takes the next byte. Between characters it must be 0x80 or above.
+priv fn read_utf8(mut r: Utf8Reader, b: u8) -> Utf8Step {
+    if r.missing == 0 { return start_character(mut r, b) }
+    if b < r.low || b > r.high {
+        r.missing = 0
+        return .BrokenBefore
+    }
+    r.low = 0x80
+    r.high = 0xbf
+    r.missing = r.missing - 1
+    r.character = (r.character << 6) | (b & 0x3f).to_u32()
+    if r.missing == 0 { .Done(r.character) } else { .More }
+}
+
+priv fn start_character(mut r: Utf8Reader, b: u8) -> Utf8Step {
+    r.low = if b == 0xe0 { 0xa0 } else if b == 0xf0 { 0x90 } else { 0x80 }
+    r.high = if b == 0xed { 0x9f } else if b == 0xf4 { 0x8f } else { 0xbf }
+    if b >= 0xc2 && b <= 0xdf {
+        r.missing = 1
+        r.character = (b & 0x1f).to_u32()
+    } else if b >= 0xe0 && b <= 0xef {
+        r.missing = 2
+        r.character = (b & 0x0f).to_u32()
+    } else if b >= 0xf0 && b <= 0xf4 {
+        r.missing = 3
+        r.character = (b & 0x07).to_u32()
+    } else {
+        return .Done(REPLACEMENT)
+    }
+    .More
+}

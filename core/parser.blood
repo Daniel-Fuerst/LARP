@@ -1,0 +1,220 @@
+// Recognises escape sequences in a stream of bytes. It does not know what they do; that is up to the
+// handlers (ADR 0004). A state machine after the VT500 design: a table gives, for every state and byte,
+// what to do and which state follows. Its memory has a fixed size, whatever the input is.
+namespace larp.core
+
+/// More parameters than any real sequence has. Further ones are dropped.
+pub const MAX_PARAMETERS: u64 = 32
+
+@derive(Copy)
+priv enum Event {
+    /// The input is used up. The state is kept for the next piece.
+    End
+    /// Printable ASCII characters, as a range of the input.
+    Text { from: u64, to: u64 }
+    /// Any other character.
+    Character { character: u32 }
+    Control { byte: u8 }
+    /// A complete sequence. Its parts are in the parser until the next call.
+    Escape
+    Csi
+}
+
+priv struct Parser {
+    state: u8
+    utf8: Utf8Reader
+    /// `?`, `>`, `<` or `=` at the start of a control sequence, otherwise zero.
+    marker: u8
+    intermediate: u8
+    final: u8
+    /// Zero also stands for a parameter that was left out.
+    parameters: [u16; 32]
+    count: u64
+    /// More than `MAX_PARAMETERS` were sent, so the rest is being dropped.
+    is_full: bool
+    /// Bit `i` is set if a colon, not a semicolon, stands before parameter `i`.
+    colons: u32
+}
+
+priv const GROUND: u8 = 0
+priv const ESCAPE: u8 = 1
+priv const ESCAPE_INTERMEDIATE: u8 = 2
+priv const CSI_ENTRY: u8 = 3
+priv const CSI_PARAMETER: u8 = 4
+priv const CSI_INTERMEDIATE: u8 = 5
+priv const CSI_IGNORE: u8 = 6
+/// Operating system command. Its content is skipped until S016 needs it.
+priv const COMMAND_STRING: u8 = 7
+/// Device control and other strings, which do not end with the bell.
+priv const OTHER_STRING: u8 = 8
+
+priv const SKIP: u8 = 0
+priv const RUN_CONTROL: u8 = 1
+priv const COLLECT_MARKER: u8 = 2
+priv const COLLECT_INTERMEDIATE: u8 = 3
+priv const COLLECT_PARAMETER: u8 = 4
+priv const FINISH_ESCAPE: u8 = 5
+priv const FINISH_CSI: u8 = 6
+priv const CLEAR: u8 = 7
+/// The byte belongs to a character, so the sequence is dropped and the byte read again as text.
+priv const READ_AS_TEXT: u8 = 8
+
+/// For every state and byte: the action in the upper four bits, the next state in the lower four.
+priv const TRANSITIONS: [u8; 2304] = build_transitions()
+
+priv fn build_transitions() -> [u8; 2304] {
+    let table: [u8; 2304] = [0; 2304]
+    for state in 0u8..9 {
+        for b in 0u64..256 {
+            table[state.to_u64() * 256 + b] = transition(state, b.to_u8())
+        }
+    }
+    table
+}
+
+priv fn to(action: u8, state: u8) -> u8 { (action << 4) | state }
+
+priv fn transition(state: u8, b: u8) -> u8 {
+    if b == 0x1b { return to(CLEAR, ESCAPE) }
+    if b == 0x18 || b == 0x1a { return to(SKIP, GROUND) }
+    if state == COMMAND_STRING || state == OTHER_STRING {
+        return to(SKIP, if state == COMMAND_STRING && b == 0x07 { GROUND } else { state })
+    }
+    if b < 0x20 { return to(RUN_CONTROL, state) }
+    if b == 0x7f { return to(SKIP, state) }
+    if b >= 0x80 { return to(READ_AS_TEXT, GROUND) }
+    if state == ESCAPE { return after_escape(b) }
+    if state == ESCAPE_INTERMEDIATE {
+        if b < 0x30 { return to(COLLECT_INTERMEDIATE, state) }
+        return to(FINISH_ESCAPE, GROUND)
+    }
+    if state == CSI_IGNORE { return to(SKIP, if b >= 0x40 { GROUND } else { state }) }
+    if b >= 0x40 { return to(FINISH_CSI, GROUND) }
+    // Neither a parameter nor another intermediate may follow an intermediate.
+    if state == CSI_INTERMEDIATE { return to(SKIP, CSI_IGNORE) }
+    if b < 0x30 { return to(COLLECT_INTERMEDIATE, CSI_INTERMEDIATE) }
+    if b < 0x3c { return to(COLLECT_PARAMETER, CSI_PARAMETER) }
+    if state == CSI_ENTRY { to(COLLECT_MARKER, CSI_PARAMETER) } else { to(SKIP, CSI_IGNORE) }
+}
+
+priv fn after_escape(b: u8) -> u8 {
+    if b < 0x30 { return to(COLLECT_INTERMEDIATE, ESCAPE_INTERMEDIATE) }
+    if b == '[' { return to(CLEAR, CSI_ENTRY) }
+    if b == ']' { return to(SKIP, COMMAND_STRING) }
+    if b == 'P' || b == 'X' || b == '^' || b == '_' { return to(SKIP, OTHER_STRING) }
+    to(FINISH_ESCAPE, GROUND)
+}
+
+priv fn new_parser() -> Parser {
+    Parser {
+        state: GROUND, utf8: Utf8Reader {}, marker: 0, intermediate: 0, final: 0
+        parameters: [0; 32], count: 0, is_full: false, colons: 0
+    }
+}
+
+/// Parameter `i`, or `fallback` if it is missing or zero, as most sequences define it.
+priv fn parameter_or(p: Parser, i: u64, fallback: u64) -> u64 {
+    if i < p.count && p.parameters[i] != 0 { p.parameters[i].to_u64() } else { fallback }
+}
+
+priv fn is_sub_parameter(p: Parser, i: u64) -> bool {
+    i < MAX_PARAMETERS && (p.colons >> i.to_u32()) & 1 == 1
+}
+
+/// Reads from `at` up to the next thing the terminal has to act on, and moves `at` behind it.
+priv fn read_next(mut p: Parser, src: [u8], mut at: u64) -> Event {
+    while at < src.len() {
+        let b = src[at]
+        if p.state == GROUND {
+            if p.utf8.missing != 0 || b >= 0x80 {
+                match read_utf8(mut p.utf8, b) {
+                    .More => at = at + 1
+                    .BrokenBefore => return .Character(REPLACEMENT)
+                    .Done(c) => {
+                        at = at + 1
+                        if c < 0x80 || c > 0x9f { return .Character(c) }
+                        // xterm treats a C1 character like the escape sequence it stands for.
+                        p.clear()
+                        p.state = ESCAPE
+                        let event = p.advance((c - 0x40).to_u8())
+                        if !(event is .End) { return event }
+                    }
+                }
+                continue
+            }
+            if b >= 0x20 && b != 0x7f {
+                let from = at
+                at = end_of_text(src, at)
+                return .Text { from, to: at }
+            }
+        } else if b >= 0x80 && p.state < COMMAND_STRING {
+            p.state = GROUND
+            continue
+        }
+        at = at + 1
+        let event = p.advance(b)
+        if !(event is .End) { return event }
+    }
+    .End
+}
+
+/// The first position from `from` on that is not a printable ASCII character.
+priv fn end_of_text(src: [u8], from: u64) -> u64 {
+    let at = from
+    while at < src.len() && src[at] >= 0x20 && src[at] < 0x7f { at = at + 1 }
+    at
+}
+
+priv fn Parser.clear(mut p: Parser) {
+    p.marker = 0
+    p.intermediate = 0
+    p.count = 0
+    p.is_full = false
+    p.colons = 0
+}
+
+/// Takes one byte through the table. Returns `.End` if there is nothing to act on yet.
+priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
+    let entry = TRANSITIONS[p.state.to_u64() * 256 + b.to_u64()]
+    p.state = entry & 15
+    let action = entry >> 4
+    if action == COLLECT_PARAMETER {
+        p.collect_parameter(b)
+    } else if action == FINISH_CSI {
+        p.final = b
+        return .Csi
+    } else if action == RUN_CONTROL {
+        return .Control(b)
+    } else if action == CLEAR {
+        p.clear()
+    } else if action == FINISH_ESCAPE {
+        p.final = b
+        return .Escape
+    } else if action == COLLECT_MARKER {
+        p.marker = b
+    } else if action == COLLECT_INTERMEDIATE {
+        // Some character sets have two, none of them supported. The mark keeps them apart from others.
+        p.intermediate = if p.intermediate == 0 { b } else { 0xff }
+    }
+    .End
+}
+
+priv fn Parser.collect_parameter(mut p: Parser, b: u8) {
+    if p.count == 0 {
+        p.count = 1
+        p.parameters[0] = 0
+    }
+    if p.is_full { return }
+    if b == ';' || b == ':' {
+        if p.count == MAX_PARAMETERS {
+            p.is_full = true
+            return
+        }
+        p.parameters[p.count] = 0
+        if b == ':' { p.colons = p.colons | (1u32 << p.count.to_u32()) }
+        p.count = p.count + 1
+    } else {
+        let value = p.parameters[p.count - 1].to_u32() * 10 + (b - '0').to_u32()
+        p.parameters[p.count - 1] = std.num.min(value, 65535).to_u16()
+    }
+}
