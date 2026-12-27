@@ -96,7 +96,8 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 - **Everything visible comes from `Theme`.** A new element needs values there and in
   [theming.md](theming.md). Colours of the text come from the terminal, because programs can change them;
   sizes and LARP's own elements come from the painter's theme.
-- **The key of an image** (`glyph_key`) is the character with a bit for bold and one for italic.
+- **The key of an image** is the character with a bit for bold and one for italic (`form_of`).
+- **`Look`** is what a style means for drawing, worked out only where the style changes within a row.
 - **Frames and blocks** (`frames.blood`) never come from the font. Every line starts at `middle`, so
   neighbours meet at every size; a test compares all of them. Underlines (`text_lines.blood`) are images as
   large as a cell that are laid over the text.

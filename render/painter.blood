@@ -133,13 +133,15 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
     }
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
+        let look = look_of(t, t.cell(row, 0))
         for column in 0..columns_shown(p, t) {
             let cell = t.cell(row, column)
-            want_glyph(mut p, cell, glyph_key(cell, t.style_of(cell)))
+            if cell.style_number() != look.style { look = look_of(t, cell) }
+            want_glyph(mut p, cell, cell.character() | look.form)
         }
     }
     for i in 0..p.notice.len() {
-        for column in 0..p.notice[i].len() { 
+        for column in 0..p.notice[i].len() {
             let cell = p.notice[i][column]
             want_glyph(mut p, cell, cell.character())
         }
@@ -196,10 +198,21 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
         let selected = t.selection_in_row(row)
+        let look = look_of(t, t.cell(row, 0))
         for column in 0..columns_shown(p, t) {
+            let cell = t.cell(row, column)
+            if cell.is_tail() { continue }
             if column >= selected.0 && column < selected.1 {
-                draw_selected_cell(mut p, t, row, column)
-            } else { draw_cell(mut p, t, row, column) }
+                draw_selected_cell(mut p, t, cell, row, column)
+                continue
+            }
+            if cell.style_number() != look.style { look = look_of(t, cell) }
+            if look.has_effects {
+                draw_effects(mut p, t, cell, row, column)
+                continue
+            }
+            let key = cell.character() | look.form
+            paint_cell(mut p, key, cells_of(cell), row, column, look.text, look.background)
         }
         if cursor is .Some(at) && at.row == row { draw_cursor(mut p, t, at) }
         if !p.is_all_changed { add_changed_row(mut p, row) }
@@ -281,17 +294,25 @@ priv fn add_changed_row(mut p: Painter, row: u64) {
 @inline(always)
 priv fn top_of(l: Layout, row: u64) -> u64 { l.padding + row * l.cell_height }
 
+/// What a style means for drawing. Neighbouring cells mostly share a style, so this is only worked
+/// out where it changes.
+@derive(Copy)
+priv struct Look {
+    style: u32
+    text: u32
+    background: u32
+    /// The part of the key of an image that says bold and italic.
+    form: u32
+    has_effects: bool
+}
+
 @inline(always)
-priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
-    let cell = t.cell(row, column)
-    if cell.is_tail() { return }
+priv fn look_of(t: larp.core.Terminal, cell: larp.core.Cell) -> Look {
     let style = t.style_of(cell)
-    let text = t.text_colour(style)
-    let background = t.background_colour(style)
-    if style.has_effects() {
-        draw_effects(mut p, t, cell, row, column)
-    } else {
-        paint_cell(mut p, glyph_key(cell, style), cells_of(cell), row, column, text, background)
+    Look {
+        style: cell.style_number(), text: t.text_colour(style)
+        background: t.background_colour(style), form: form_of(style)
+        has_effects: style.has_effects()
     }
 }
 
@@ -321,7 +342,7 @@ priv fn draw_in(
     c: CellColours
 ) {
     let cells = cells_of(cell)
-    let key = if style.hidden { ' ' } else { glyph_key(cell, style) }
+    let key = if style.hidden { ' ' } else { cell.character() | form_of(style) }
     paint_cell(mut p, key, cells, row, column, c.text, c.background)
     if style.hidden || (style.underline == .None && !style.struck) { return }
     let l = p.layout
@@ -336,9 +357,9 @@ priv fn draw_in(
 }
 
 @inline(never)
-priv fn draw_selected_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
-    let cell = t.cell(row, column)
-    if cell.is_tail() { return }
+priv fn draw_selected_cell(
+    mut p: Painter, t: larp.core.Terminal, cell: larp.core.Cell, row: u64, column: u64
+) {
     let text = p.theme.selection_text
     let colours = CellColours { text, background: p.theme.selection, under: text }
     draw_in(mut p, t.style_of(cell), cell, row, column, colours)

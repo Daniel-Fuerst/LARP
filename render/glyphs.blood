@@ -9,11 +9,8 @@ priv const KEY_ITALIC: u32 = 1u32 << 22
 priv const KEY_CHARACTER: u32 = KEY_BOLD - 1
 
 @inline(always)
-priv fn glyph_key(cell: larp.core.Cell, style: larp.core.Style) -> u32 {
-    let key = cell.character()
-    if style.bold { key = key | KEY_BOLD }
-    if style.italic { key = key | KEY_ITALIC }
-    key
+priv fn form_of(style: larp.core.Style) -> u32 {
+    (if style.bold { KEY_BOLD } else { 0 }) | (if style.italic { KEY_ITALIC } else { 0 })
 }
 
 @inline(always)
