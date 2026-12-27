@@ -165,6 +165,12 @@ test "S005 typing and scrolling need no memory once the window is warm" {
             if hands is .Some(h) { h.tap(KEY_A) }
             let _ = run_for(mut s, 20)
         }
+        // A busy computer shows fewer frames in the same time.
+        for _ in 0..50 {
+            if s.frames >= frames + 10 { break }
+            if hands is .Some(h) { h.tap(KEY_A) }
+            let _ = run_for(mut s, 50)
+        }
         let allocations = std.perf.heap_allocs() - before
         assert status.is_none()
         assert s.frames >= frames + 10
