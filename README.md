@@ -5,8 +5,8 @@ Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
 **State:** the terminal core understands the output of programs
-([supported sequences](docs/sequences.md)). The program itself still only prints its version; there is no
-window yet.
+([supported sequences](docs/sequences.md)), and a shell runs on LARP's own pseudo-terminal. There is no
+window yet: the output of the shell goes to the terminal LARP was started from.
 
 ## Requirements
 
@@ -22,7 +22,8 @@ here.
 
 ```sh
 blood build larp.app.main -o larp
-./larp
+./larp                # your shell
+./larp -e htop        # another program, with its arguments
 ```
 
 There is nothing to install yet beyond copying `larp` to a folder in your `PATH`.

@@ -1,0 +1,26 @@
+// Measures what `blood bench` cannot, because it needs the system: real programs and later a real
+// window. Not part of LARP itself. Run it with `blood run larp.measure.main`.
+namespace larp.measure
+
+pub fn main() fails { std.sys.IoError, larp.platform.StartError } {
+    provide { larp.platform.System, std.Unsafe, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let start = measure_start()?
+        larp.platform.print_text("s002_start_program ${start} ns\n")?
+    }
+}
+
+/// The time until a program runs on a new terminal. Without taking it down, which waits for the
+/// program.
+priv fn measure_start() -> u64
+    needs { larp.platform.Native, std.sys.Env } fails { larp.platform.StartError } {
+    let size = larp.platform.Size { columns: 80, rows: 24, width: 0, height: 0 }
+    let times: Vec<u64> = []
+    for _ in 0..200 {
+        let before = std.perf.now_ns()
+        let shell = larp.platform.start_command(["/bin/true"], size)?
+        times.push(std.perf.now_ns() - before)
+        shell.close()
+    }
+    times.sort()
+    times[times.len() / 2]
+}

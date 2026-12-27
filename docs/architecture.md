@@ -4,16 +4,17 @@ How the code is organised today. The reasons are in the [decisions](adr/).
 
 ## Packages
 
-One workspace with four packages (ADR 0002). Dependencies point one way.
+One workspace with the four layers (ADR 0002) and one package that measures them. Dependencies point one way.
 
 | Folder | Package | Contains today | May use |
 |---|---|---|---|
 | `core/` | `larp.core` | terminal: parser, screen, sequences; version | nothing outside itself |
 | `render/` | `larp.render` | nothing yet, starts with S003 | `core` |
-| `platform/` | `larp.platform` | writing a line to standard output | `core`, the system |
-| `app/` | `larp.app` | `main`, layer check | all three, the system only through `platform` |
+| `platform/` | `larp.platform` | pseudo-terminal and shell, standard output, command line | `core`, the system |
+| `app/` | `larp.app` | `main`, options, layer check | all three, the system only through `platform` |
+| `measure/` | `larp.measure` | timings that need the real system; not part of LARP | `platform` |
 
-`main` reports the version through `platform`. It is replaced when S002 and S003 bring the shell and the
+`main` starts the shell, or the program after `-e`, and passes its output on. S003 replaces that with the
 window.
 
 ## The terminal in `core`
@@ -47,9 +48,22 @@ What to know before changing it:
 - **The cursor is not part of the changed rows.** Whoever draws it compares it with the last position.
 - **The size is fixed** until S006 adds resizing.
 
+## The shell in `platform`
+
+`start_command(words, size)` runs a program on a new pseudo-terminal and gives a `Shell`; `read`, `write`,
+`resize`, `exit_status` and `close` work on it. Nothing in it blocks except `wait` and `close`, which waits
+at most 50 ms for the program to end.
+
+- **`System`** in `system.blood` lists every C function LARP uses. Its structures have the layout of glibc
+  on x86-64.
+- **No code of ours runs between fork and exec.** `posix_spawnp` starts the session, opens the terminal,
+  closes all other files and resets the signals.
+- **The end is noticed through a pidfd**, not through the end of the output, because a program in the
+  background can keep the terminal open.
+
 ## How the layers are enforced
 
-Two checks together:
+Three checks together:
 
 1. **`blood check`** reads the `caps` in each `package.blood`. With `caps: []`, `core` and `render` cannot
    open any system service themselves.
@@ -61,9 +75,12 @@ Two checks together:
    - `extern service`, `@c_fn`, `@export`, C files and `ffi` in the manifest;
    - `std.Unsafe`;
    - a manifest without `caps: []`.
+3. **The check of `app`** in the same file. Only `main` can open `std.Unsafe` for `platform`, and Blood then
+   wants `ffi: Ffi {}` in the manifest. The check allows exactly that and refuses any use of it, C
+   functions and `std.ffi`.
 
-   It reads words, not types, and ignores comments and text. The rules have their own tests with allowed
-   and refused examples in the same file.
+The checks read words, not types, and ignore comments and text. The rules have their own tests with
+allowed and refused examples in the same file.
 
 ## Tools
 

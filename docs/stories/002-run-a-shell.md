@@ -1,6 +1,6 @@
 # S002: A shell runs on our own pseudo-terminal
 
-- **Status:** Confirmed · **Order:** 3 · **Depends on:** S000
+- **Status:** In review · **Order:** 3 · **Depends on:** S000
 
 ## Story
 
@@ -37,3 +37,10 @@ As a user, I want LARP to start my shell in a real terminal session, so that pro
 
 - Platform tests with real processes and short time limits.
 - Benchmark: time to start the shell.
+
+## Notes
+
+- `main` passes the output on to standard output until S003 brings the window.
+- No C file was needed. Blood wants `main` to open `std.Unsafe` for `platform`; the layer check makes sure
+  that `app` does nothing else with it.
+- Nothing here is drawn, so there are no theme values.

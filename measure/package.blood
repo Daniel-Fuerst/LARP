@@ -1,0 +1,7 @@
+Package {
+    name: "larp.measure"
+    entry: "larp.measure.main"
+    caps: [.Env, .Stdio]
+    deps: [Dep { name: "larp.platform", caps: [.Env, .Stdio], allow_ffi: true }]
+    ffi: Ffi {}
+}

@@ -62,3 +62,15 @@ catches single slowdowns, the target many small ones that add up. It is not chec
 | `bench_s001_unicode_text` | 188 MB/s | 140 MB/s |
 
 `blood bench -k s001` shows the current values.
+
+## Starting a program (S002)
+
+`blood bench` allows no system access, so timings that need it are in the package `measure`, which is not
+part of LARP: `blood run larp.measure.main`.
+
+| Measurement | Measured on 2026-12-27 |
+|---|---|
+| `s002_start_program`: new terminal and running program, median of 200 | 0.32 to 0.58 ms in three runs |
+
+The machine was busy (load average above 10), which explains the spread. S005 adds these timings to the
+comparison.
