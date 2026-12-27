@@ -1,0 +1,297 @@
+// Links: those that a program sets (OSC 8), and addresses in the text. Finding one never opens it.
+// Only the user does that, and only for the types that `is_openable` allows.
+namespace larp.core
+
+/// Longer targets are no links.
+pub const MAX_TARGET: u64 = 2048
+/// Targets that programs set, in use at the same time.
+priv const MAX_LINKS: u64 = 4096
+priv const MAX_LINK_BYTES: u64 = 1048576
+
+/// The targets of links in use. Styles refer to them by number, and number 0 is no link. The table
+/// never grows beyond its limits: once it is full, links go that no cell uses any more, and if that
+/// is not enough, the oldest.
+priv struct LinkTable {
+    /// Empty where a number is free.
+    targets: Vec<str>
+    free: Vec<u32>
+    bytes: u64
+    /// Hash table of numbers. Zero marks a free slot.
+    slots: Vec<u32>
+}
+
+/// Most terminals never see a link, so the table takes no memory before the first one.
+priv fn new_link_table() -> LinkTable { LinkTable { targets: [], free: [], bytes: 0, slots: [] } }
+
+/// A link under the mouse.
+pub struct PointedLink {
+    pub target: str
+    /// LARP opens links of this type.
+    pub is_openable: bool
+    priv span: Span
+}
+
+/// `OSC 8 ; parameters ; target`. Without a target the link ends. The parameters only say which
+/// parts belong together, which LARP sees by the target.
+priv fn link_command(mut t: Terminal, start: u64) {
+    let at = start
+    let _ = next_field(t.parser.text.view_of(), mut at)
+    let end = t.parser.text.len()
+    let link: u32 = 0
+    if at < end && is_target(t.parser.text.view_of()[at..end]) {
+        let target = std.bytes.to_str(t.parser.text.view_of()[at..end]) ?? ""
+        link = link_number(mut t, target)
+    }
+    set_pen(mut t, Style { link, ..t.pen })
+}
+
+/// Only what may stand in an address. Everything else has to be written with `%`, so that no sign
+/// looks like another one.
+priv fn is_target(text: [u8]) -> bool {
+    if text.len() == 0 || text.len() > MAX_TARGET { return false }
+    for b in text { if !is_address_byte(b) { return false } }
+    true
+}
+
+priv fn is_address_byte(b: u8) -> bool {
+    if std.text.is_ascii_alnum(b) { return true }
+    match b {
+        '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' | '!' | '$' | '&' => true
+        '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' | '%' => true
+        _ => false
+    }
+}
+
+@overflow(wrap)
+priv fn hash_target(target: str) -> u64 {
+    let hash: u64 = 0xcbf29ce484222325
+    for i in 0..target.len() { hash = (hash ^ target.byte(i).to_u64()) * 0x100000001b3 }
+    hash ^ (hash >> 32)
+}
+
+/// The number of a target, entered if it is new.
+priv fn link_number(mut t: Terminal, target: str) -> u32 {
+    if t.links.slots.is_empty() {
+        t.links.slots = Vec.filled<u32>(MAX_LINKS * 2, 0)
+        t.links.targets.push("")
+    }
+    if find_target(t.links, target) is .Some(number) { return number }
+    let has_number = !t.links.free.is_empty() || t.links.targets.len() < MAX_LINKS
+    if !has_number || t.links.bytes + target.len() > MAX_LINK_BYTES { drop_unused_links(mut t) }
+    let number = t.links.free.pop() ?? t.links.targets.len().to_u32()
+    if number.to_u64() == t.links.targets.len() { t.links.targets.push("") }
+    t.links.bytes = t.links.bytes + target.len()
+    t.links.targets[number.to_u64()] = target.clone()
+    enter_target(mut t.links, number)
+    number
+}
+
+priv fn find_target(l: LinkTable, target: str) -> Option<u32> {
+    let mask = l.slots.len() - 1
+    let slot = hash_target(target) & mask
+    // Output could choose targets that land in one place, see `MAX_TRIES`.
+    for _ in 0..MAX_TRIES {
+        let number = l.slots[slot]
+        if number == 0 { return .None }
+        if l.targets[number.to_u64()] == target { return .Some(number) }
+        slot = (slot + 1) & mask
+    }
+    .None
+}
+
+priv fn enter_target(mut l: LinkTable, number: u32) {
+    let mask = l.slots.len() - 1
+    let slot = hash_target(l.targets[number.to_u64()]) & mask
+    for _ in 0..MAX_TRIES {
+        if l.slots[slot] == 0 {
+            l.slots[slot] = number
+            return
+        }
+        slot = (slot + 1) & mask
+    }
+}
+
+/// Frees at least half of the table.
+priv fn drop_unused_links(mut t: Terminal) {
+    drop_unused_styles(mut t)
+    let used: Vec<bool> = Vec.filled<bool>(MAX_LINKS, false)
+    let count: u64 = 0
+    let bytes: u64 = 0
+    for link in [t.pen.link, t.saved.pen.link, t.hidden_saved.pen.link] {
+        if used[link.to_u64()] { continue }
+        used[link.to_u64()] = true
+        count = count + 1
+        bytes = bytes + t.links.targets[link.to_u64()].len()
+    }
+    // Newer styles have larger numbers.
+    let i = t.styles.count
+    while i > 1 {
+        i = i - 1
+        let link = t.styles.styles[i].link.to_u64()
+        if link == 0 || used[link] { continue }
+        let size = t.links.targets[link].len()
+        if count >= MAX_LINKS / 2 || bytes + size > MAX_LINK_BYTES / 2 {
+            // The table of styles no longer finds this one, which costs nothing but its place.
+            t.styles.styles[i].link = 0
+            continue
+        }
+        used[link] = true
+        count = count + 1
+        bytes = bytes + size
+    }
+    t.links.free.clear()
+    t.links.bytes = bytes
+    fill_range(mut t.links.slots, 0, t.links.slots.len(), 0)
+    for number in 1..t.links.targets.len() {
+        if used[number] {
+            enter_target(mut t.links, number.to_u32())
+        } else {
+            t.links.targets[number] = ""
+            t.links.free.push(number.to_u32())
+        }
+    }
+}
+
+// Under the mouse
+
+/// The mouse points at a cell of the view, or at none. To be called again after output. True if
+/// another link is under it now.
+pub fn Terminal.point_at(mut t: Terminal, cell: Option<(u64, u64)>) -> bool {
+    let new: Option<PointedLink> = .None
+    if cell is .Some(at) { new = link_at(t, place_in_view(t, at.0, at.1)) }
+    let is_same = match (new, t.pointed) {
+        (.None, .None) => true
+        (.Some(a), .Some(b)) => a.span == b.span && a.target == b.target
+        _ => false
+    }
+    if is_same { return false }
+    t.pointed = move new
+    mark_view_changed(mut t)
+    true
+}
+
+/// What `point_at` found.
+pub fn Terminal.pointed_link(t: Terminal) -> Option<PointedLink> { t.pointed.clone() }
+pub fn Terminal.is_on_openable_link(t: Terminal) -> bool {
+    if t.pointed is .Some(link) { link.is_openable } else { false }
+}
+pub fn Terminal.has_pointed_link(t: Terminal) -> bool { t.pointed.is_some() }
+
+/// The columns of a row of the view that belong to the link under the mouse, like
+/// `selection_in_row`.
+@inline(always)
+pub fn Terminal.link_in_row(t: Terminal, row: u64) -> (u64, u64) {
+    if t.pointed.is_none() { return (0, 0) }
+    let .Some(link) = t.pointed else { return (0, 0) }
+    columns_of(t, link.span, row)
+}
+
+priv fn link_at(t: Terminal, place: u64) -> Option<PointedLink> {
+    let number = t.style_of(cell_of(t, place)).link
+    if number == 0 { return address_at(t, place) }
+    let first = oldest_row(t) * t.columns
+    let end = (screen_row(t) + t.rows) * t.columns
+    let span = Span { from: place, to: place }
+    // Also over the edge of a row, because programs break the text of a link themselves.
+    while span.from > first && place - span.from < MAX_WORD
+        && t.style_of(cell_of(t, span.from - 1)).link == number { span.from = span.from - 1 }
+    while span.to + 1 < end && span.to - place < MAX_WORD
+        && t.style_of(cell_of(t, span.to + 1)).link == number { span.to = span.to + 1 }
+    let target = t.links.targets[number.to_u64()].clone()
+    .Some(PointedLink { is_openable: is_openable(target), target, span })
+}
+
+/// An address that is simply part of the text.
+priv fn address_at(t: Terminal, place: u64) -> Option<PointedLink> {
+    if address_byte_at(t, place) == 0 { return .None }
+    let first = oldest_row(t) * t.columns
+    let end = (screen_row(t) + t.rows) * t.columns
+    let from = place
+    while from > first && place - from < MAX_TARGET {
+        if from % t.columns == 0 && !has_wrapped(t, from / t.columns - 1) { break }
+        if address_byte_at(t, from - 1) == 0 { break }
+        from = from - 1
+    }
+    let text = std.bytes.Bytes.new()
+    let at = from
+    while at < end && at - from < MAX_TARGET * 2 {
+        if at > from && at % t.columns == 0 && !has_wrapped(t, at / t.columns - 1) { break }
+        let b = address_byte_at(t, at)
+        if b == 0 { break }
+        text.push_byte(b)
+        at = at + 1
+    }
+    let .Some(range) = address_in(text.view_of()) else { return .None }
+    let span = Span { from: from + range.0, to: from + range.1 - 1 }
+    if place < span.from || place > span.to { return .None }
+    let target = std.bytes.to_str(text.view_of()[range.0..range.1]) ?? { return .None }
+    if target.len() > MAX_TARGET || !is_openable(target) { return .None }
+    .Some(PointedLink { target, is_openable: true, span })
+}
+
+/// Zero if the character cannot be part of an address.
+priv fn address_byte_at(t: Terminal, place: u64) -> u8 {
+    let cell = cell_of(t, place)
+    if cell.is_tail() || is_gap(cell) || cell.character() >= 0x80 { return 0 }
+    let b = cell.character().to_u8()
+    if is_address_byte(b) { b } else { 0 }
+}
+
+priv const OPENABLE: [str; 3] = ["https://", "http://", "mailto:"]
+
+/// The first address in a text without spaces, as a range. Signs that more likely belong to the
+/// sentence around it are left out.
+priv fn address_in(text: [u8]) -> Option<(u64, u64)> {
+    let from: u64 = 0
+    while from < text.len() && !(starts_word(text, from) && opening_of(text[from..]) > 0) {
+        from = from + 1
+    }
+    if from == text.len() { return .None }
+    let to = text.len()
+    while to > from {
+        let is_extra = match text[to - 1] {
+            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' => true
+            ')' => count_byte(text[from..to], '(') < count_byte(text[from..to], ')')
+            ']' => count_byte(text[from..to], '[') < count_byte(text[from..to], ']')
+            _ => false
+        }
+        if !is_extra { break }
+        to = to - 1
+    }
+    .Some((from, to))
+}
+
+priv fn starts_word(text: [u8], at: u64) -> bool {
+    at == 0 || !std.text.is_ascii_alnum(text[at - 1])
+}
+
+priv fn count_byte(text: [u8], wanted: u8) -> u64 {
+    let count: u64 = 0
+    for b in text { if b == wanted { count = count + 1 } }
+    count
+}
+
+/// The length of the type at the start of an address, or zero if LARP does not open such links.
+priv fn opening_of(text: [u8]) -> u64 {
+    for kind in OPENABLE {
+        if text.len() < kind.len() { continue }
+        let is_same = true
+        for i in 0..kind.len() {
+            if std.text.ascii_lower(text[i]) != kind.byte(i) { is_same = false }
+        }
+        if is_same { return kind.len() }
+    }
+    0
+}
+
+/// LARP opens web pages and starts mails, nothing else. A link to a file could start a program.
+pub fn is_openable(target: str) -> bool {
+    let bytes = std.bytes.of_str(target)
+    if !is_target(bytes.view_of()) { return false }
+    let start = opening_of(bytes.view_of())
+    if start == 0 || start == target.len() { return false }
+    // There has to be a host.
+    if bytes.view_of()[start] == '/' || bytes.view_of()[start] == '?' { return false }
+    // Parameters of a mail can attach files of the user.
+    std.text.ascii_lower(bytes.view_of()[0]) != 'm' || !target.contains("?")
+}

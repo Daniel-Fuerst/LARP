@@ -1,0 +1,45 @@
+namespace larp.core
+
+test "S016 a program sets the title, without control characters and limited" {
+    let t = Terminal.new(20, 2)
+    assert t.take_title().is_none()
+    t.feed(b"\x1b]0;vim \xc3\xa9\x07")
+    assert t.take_title() == Option.Some("vim \u{e9}") && t.take_title().is_none()
+    // The same one again is no news, and the title of the icon is not that of the window.
+    t.feed(b"\x1b]2;vim \xc3\xa9\x1b\\\x1b]1;icon\x07")
+    assert t.take_title().is_none()
+    t.feed(b"\x1b]2;a\x01\xc2\x9b\x7f;b\xe2\x80\xae\xe2\x80\x8bc\xff\x07")
+    assert t.take_title() == Option.Some("a;bc\u{fffd}")
+    t.feed(std.bytes.of_str("\x1b]2;${"\u{4e00}".repeat(1000)}\x07"))
+    assert t.take_title() == Option.Some("\u{4e00}".repeat(MAX_TITLE))
+    t.feed(b"\x1b]2;\x07")
+    assert t.take_title() == Option.Some("")
+}
+
+test "S016 a program puts the title aside and takes it back" {
+    let t = Terminal.new(20, 2)
+    t.feed(b"\x1b]2;shell\x07\x1b[22;0;0t\x1b]2;editor\x07\x1b[23;0;0t")
+    assert t.take_title() == Option.Some("shell")
+    t.feed(b"\x1b[23t")
+    assert t.take_title().is_none()
+    for i in 0..100u64 { t.feed(std.bytes.of_str("\x1b]2;$i\x07\x1b[22;2t")) }
+    assert t.kept_titles.len() == MAX_KEPT_TITLES
+    // Asking for the title gets no answer.
+    t.feed(b"\x1b[21t\x1b[20t")
+    assert t.replies().is_empty()
+}
+
+test "S016 random titles are clean" {
+    let rng = std.rand.seeded(16)
+    for _ in 0..2000 {
+        let bytes: Vec<u8> = []
+        for _ in 0..rng.below(400) { bytes.push(rng.below(256).to_u8()) }
+        let title = clean_title(bytes)
+        let count: u64 = 0
+        for c in title.chars() {
+            assert !is_unwanted(c.to_u64().to_u32())
+            count = count + 1
+        }
+        assert count <= MAX_TITLE && clean_title(std.bytes.of_str(title).view_of()) == title
+    }
+}

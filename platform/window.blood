@@ -17,6 +17,8 @@ pub enum WindowEvent {
     WheelTurned { parts: i32 }
     /// Two fingers moved on the touchpad, in pixels of the display. Down on the pad is positive.
     Swiped { pixels: f64 }
+    /// The answer to `ask_token` has arrived, see `take_token`.
+    TokenGiven
     /// The window became the active one, or another did.
     FocusChanged { has_focus: bool }
     /// The connection to the compositor is gone.
@@ -67,6 +69,9 @@ pub linear struct Window {
     /// Of the last key or button. The compositor wants it for setting the clipboard.
     priv input_serial: u64
     priv clipboard: Clipboard
+    /// A token the compositor has not given yet, and the last one it gave, see `activation.blood`.
+    priv link_token: u64
+    priv given_token: str
     priv keyboard_object: u64
     priv keyboard: Keyboard
     /// A layout that has not been read yet: file and size. Reading it takes longer than the first
@@ -87,6 +92,7 @@ priv struct Globals {
     cursor_shapes: u64 = 0
     clipboards: u64 = 0
     selections: u64 = 0
+    activation: u64 = 0
 }
 
 /// Connects to the compositor of this session and asks for a window. It appears with the first
@@ -112,6 +118,7 @@ pub fn open_window(title: str) -> Window
         serial: .None, shown: (0, 0), is_configured: false, is_active: false
         pointer: Pointer {}, keyboard_object: 0, keyboard: no_keyboard(), keymap: .None
         repeat: Repeat {}, input_serial: 0, clipboard: Clipboard {}
+        link_token: 0, given_token: ""
     }
     let _ = Wayland.wl_display_roundtrip(display)
     while w.next_event().is_some() {}
@@ -339,6 +346,10 @@ priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent>
         }
         return .None
     }
+    if e.object == w.link_token {
+        note_token(mut w, e)
+        return .Some(.TokenGiven)
+    }
     if handle_clipboard(mut w, e) { return .None }
     for i in 0..w.buffers.len() {
         if w.buffers[i].object == e.object { w.buffers[i].is_busy = false }
@@ -406,6 +417,8 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
         g.clipboards = bind(w.registry, w.words, e, .DataDeviceManager, 1, w.queue)
     } else if name == "zwp_primary_selection_device_manager_v1" {
         g.selections = bind(w.registry, w.words, e, .SelectionManager, 1, w.queue)
+    } else if name == "xdg_activation_v1" {
+        g.activation = bind(w.registry, w.words, e, .Activation, 1, w.queue)
     } else if name == "wl_seat" && g.seat == 0 {
         g.seat = bind(w.registry, w.words, e, .Seat, 8, w.queue)
     }

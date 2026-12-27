@@ -1,0 +1,87 @@
+// Links under the mouse, the title and the bell.
+namespace larp.app
+
+/// Finds the link under the mouse while Ctrl is held. To be called in every turn, because output
+/// moves the text under a mouse that rests.
+priv fn update_link(mut s: Session) needs { larp.platform.Desktop } {
+    let cell: Option<(u64, u64)> = .None
+    // After typing, the mouse has to move first, or every shortcut would light up a link.
+    let is_wanted = s.has_focus && !s.is_typing && s.drag.is_none() && s.question.is_none()
+        && s.window.modifiers().ctrl
+    if is_wanted && s.window.pointer_place() is .Some(place) {
+        cell = .Some(cell_at(s, place.0, place.1))
+    }
+    let _ = s.terminal.point_at(cell)
+    let (.Some(at), .Some(link)) = (cell, s.terminal.pointed_link()) else {
+        s.painter.hide_target()
+        return
+    }
+    let text = if link.is_openable { link.target } else { "Not opened: ${link.target}" }
+    let edge: larp.render.Edge = if at.0 * 2 < s.terminal.rows() { .Lower } else { .Upper }
+    s.painter.show_target(text, edge)
+}
+
+/// The left button on a link. False if it is none, and the button means something else.
+priv fn use_link(mut s: Session, press: larp.platform.ButtonPress) -> bool
+    needs { larp.platform.Desktop } {
+    if press.is_down {
+        // Only what the user has seen: a program could change the link just before the click.
+        let shown = s.terminal.pointed_link()
+        update_link(mut s)
+        let (.Some(old), .Some(now)) = (shown, s.terminal.pointed_link()) else { return false }
+        if old.target != now.target { return false }
+        s.pressed_link = .Some(now.target)
+        return true
+    }
+    let .Some(target) = std.mem.replace(mut s.pressed_link, .None) else { return false }
+    update_link(mut s)
+    if s.terminal.pointed_link() is .Some(link) && link.target == target && link.is_openable {
+        // The program that opens it may come to the front with the token.
+        s.link_to_open = .Some(target)
+        if !s.window.ask_token() { open_link(mut s, "") }
+    }
+    true
+}
+
+priv fn open_link(mut s: Session, token: str) needs { larp.platform.Desktop } {
+    let .Some(target) = std.mem.replace(mut s.link_to_open, .None) else { return }
+    if !larp.core.is_openable(target) { return }
+    match try larp.platform.open_address(s.opener, target, token) {
+        .Ok(process) => s.helpers.push(process)
+        .Err(e) => s.painter.show_notice("The link was not opened: ${e.message}")
+    }
+}
+
+/// Forgets the processes that have opened their link.
+priv fn forget_helpers(mut s: Session) needs { larp.platform.Desktop } {
+    if s.helpers.is_empty() { return }
+    s.helpers = [p for p in s.helpers if larp.platform.is_running(p)]
+}
+
+/// A program that changes its title all the time must not flood the compositor. In nanoseconds.
+priv const TITLE_TIME: u64 = 50000000
+
+priv fn update_title(mut s: Session) needs { larp.platform.Desktop } {
+    if !s.terminal.has_new_title() { return }
+    let now = std.perf.now_ns()
+    if now < s.next_title { return }
+    let .Some(title) = s.terminal.take_title() else { return }
+    s.window.set_title(if title.is_empty() { "LARP" } else { title })
+    s.next_title = now + TITLE_TIME
+}
+
+priv fn update_bell(mut s: Session) needs { larp.platform.Desktop } {
+    let now = std.perf.now_ns()
+    if s.terminal.take_bell() {
+        let effect = s.bell.ring(s.configuration.settings.bell, now, s.has_focus)
+        if effect.asks_attention { s.window.ask_attention() }
+        if effect.flashes {
+            s.painter.set_flash(true)
+            s.flash_end = .Some(now + s.configuration.theme.bell_duration * 1000000)
+        }
+    }
+    if s.flash_end is .Some(end) && now >= end {
+        s.painter.set_flash(false)
+        s.flash_end = .None
+    }
+}

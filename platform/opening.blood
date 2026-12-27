@@ -1,0 +1,22 @@
+// Starts the program that opens a link.
+namespace larp.platform
+
+/// Hands an address to `opener`, normally `xdg-open`, which starts the program that the user chose
+/// for such addresses. The address is one argument of the new process, and no shell reads it as a
+/// command. The caller has checked its type. Gives the number of the process, for `is_running`.
+pub fn open_address(opener: str, address: str, token: str) -> i32
+    needs { Native, std.sys.Env } fails { StartError } {
+    let extra: Vec<str> = []
+    if !token.is_empty() { extra.push("XDG_ACTIVATION_TOKEN=$token") }
+    try { spawn([opener.clone(), address.clone()], std.bytes.of_str("/dev/null").view_of(), extra)? } catch {
+        e => fail StartError { message: "cannot start $opener: ${e.message()}" }
+    }
+}
+
+/// False once the process has ended. Linux keeps its number until somebody asks.
+pub fn is_running(process: i32) -> bool needs { System } {
+    let status = CNumber { value: 0 }
+    try { System.waitpid(process, mut status, WNOHANG)? == 0 } catch {
+        std.os.Errno { .. } => false
+    }
+}

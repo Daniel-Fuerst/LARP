@@ -20,7 +20,7 @@ Package {
                 "vendor/addresses.c", "vendor/xdg-shell.c", "vendor/viewporter.c"
                 "vendor/fractional-scale-v1.c", "vendor/xdg-decoration-unstable-v1.c"
                 "vendor/fake-input.c", "vendor/cursor-shape-v1.c", "vendor/tablet-v2.c"
-                "vendor/primary-selection-unstable-v1.c"
+                "vendor/primary-selection-unstable-v1.c", "vendor/xdg-activation-v1.c"
             ]
             libs: ["wayland-client", "freetype", "fontconfig", "xkbcommon"]
         }

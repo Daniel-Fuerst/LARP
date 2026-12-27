@@ -1,0 +1,35 @@
+namespace larp.core
+
+test "S016 the bell is heard once by the terminal" {
+    let t = Terminal.new(20, 2)
+    assert !t.take_bell()
+    t.feed(b"\x07\x07\x07")
+    assert t.take_bell() && !t.take_bell()
+    // The end of a command is no bell.
+    t.feed(b"\x1b]2;x\x07")
+    assert !t.take_bell()
+}
+
+test "S016 a thousand bells do no more than one" {
+    let on = BellSettings { flashes: true }
+    let b = Bell {}
+    assert b.ring(on, 0, false) == BellEffect { asks_attention: true, flashes: true }
+    // One every tenth of a second, for a hundred seconds.
+    for i in 1..1001u64 {
+        let effect = b.ring(on, i * BELL_REST / 10, false)
+        assert effect == BellEffect { asks_attention: false, flashes: false }
+    }
+    // After silence it flashes again, but the window is still marked.
+    let later = BELL_REST * 200
+    assert b.ring(on, later, false) == BellEffect { asks_attention: false, flashes: true }
+    b.note_focus()
+    assert b.ring(on, later + 1, false) == BellEffect { asks_attention: true, flashes: false }
+}
+
+test "S016 with the focus the bell only flashes, if that is wanted" {
+    let b = Bell {}
+    let off = BellSettings { flashes: false }
+    assert b.ring(off, 0, true) == BellEffect { asks_attention: false, flashes: false }
+    let effect = b.ring(BellSettings { flashes: true }, BELL_REST * 2, true)
+    assert effect == BellEffect { asks_attention: false, flashes: true }
+}

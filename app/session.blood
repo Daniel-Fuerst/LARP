@@ -40,6 +40,17 @@ pub linear struct Session {
     priv drag: Option<Drag>
     /// A text that waits for the user's yes before it is pasted.
     priv question: Option<str>
+    /// The program that opens links, see `links.blood`.
+    priv opener: str
+    /// Where the button went down, and what waits for the permission of the compositor.
+    priv pressed_link: Option<str>
+    priv link_to_open: Option<str>
+    /// Processes that open a link and have not ended yet.
+    priv helpers: Vec<i32>
+    priv bell: larp.core.Bell
+    priv flash_end: Option<u64>
+    /// Not before then the title changes again.
+    priv next_title: u64
     /// When a key was last pressed, and when a blinking cursor changes next.
     priv last_activity: u64
     priv next_blink: Option<u64>
@@ -128,7 +139,9 @@ pub fn open_session(
     let _ = waiter.add_font_search(font_search)
     watch_configuration(files, folder, settings.theme)
     let s = Session {
-        shell, window, waiter, font, font_file, font_size: settings.font_size, scale, configuration, terminal, painter
+        shell, window, waiter, font, font_file, font_size: settings.font_size, scale
+        configuration, terminal, painter, opener: "xdg-open", pressed_link: .None
+        link_to_open: .None, helpers: [], bell: larp.core.new_bell(), flash_end: .None, next_title: 0
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
         is_typing: false, clicks: larp.core.no_clicks(), drag: .None, question: .None
@@ -234,6 +247,7 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
             .Resized => is_resized = true
             .FocusChanged { has_focus } => {
                 s.has_focus = has_focus
+                if has_focus { s.bell.note_focus() }
                 if !has_focus { finish_selecting(mut s) }
                 show_cursor_again(mut s)
                 s.input.clear()
@@ -247,6 +261,10 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
                 let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
                 scroll(mut s, notches * s.configuration.settings.wheel_rows.to_f64())
             }
+            .TokenGiven => {
+                let token = s.window.take_token()
+                open_link(mut s, token)
+            }
             .Swiped { pixels } => scroll(mut s, pixels / s.font.cell().height.to_f64())
         }
     }
@@ -258,17 +276,21 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     s.shell.send_rest()
     let has_more = read_output(mut s)
     grant_clipboard_wish(mut s)
+    update_title(mut s)
+    update_bell(mut s)
+    update_link(mut s)
+    forget_helpers(mut s)
     update_cursor(mut s)
-    let state = larp.core.PointerState {
-        is_typing: s.is_typing, is_for_program: has_program_mouse(s)
-    }
-    s.window.set_pointer(s.configuration.settings.pointer.shape_for(state))
+    let shape = pointer_shape(s)
+    s.window.set_pointer(shape)
     if s.window.can_show() { show_frame(mut s) }
     if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
     s.waiter.follow_input(s.shell)
     let is_waiting = s.window.prepare_wait()
     let time = if has_more || !is_waiting { 0 } else {
         let due = earlier(earlier(s.window.next_deadline(), s.reload_at), s.next_blink)
+        due = earlier(due, s.flash_end)
+        if s.terminal.has_new_title() { due = earlier(due, .Some(s.next_title)) }
         if s.drag is .Some(drag) { due = earlier(due, drag.scroll_at) }
         time_to_wait(due, longest_wait)
     }
@@ -277,6 +299,13 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     if ready.files { note_file_change(mut s) }
     if ready.fonts && s.font_search.take_answers() { s.painter.retry_postponed() }
     if ready.ended { .Some(s.shell.exit_status() ?? 0) } else { .None }
+}
+
+priv fn pointer_shape(s: Session) -> larp.core.PointerShape needs { larp.platform.Desktop } {
+    s.configuration.settings.pointer.shape_for(larp.core.PointerState {
+        is_typing: s.is_typing, is_for_program: has_program_mouse(s)
+        is_on_link: s.terminal.is_on_openable_link()
+    })
 }
 
 priv fn earlier(a: Option<u64>, b: Option<u64>) -> Option<u64> {

@@ -1,0 +1,42 @@
+// Asks the compositor to draw attention to the window, or to let another program come to the front.
+// For that it gives a token, a text that stands for permission.
+namespace larp.platform
+
+priv const ACTIVATION_GET_TOKEN: u32 = 1
+priv const ACTIVATION_ACTIVATE: u32 = 2
+priv const TOKEN_SET_SERIAL: u32 = 0
+priv const TOKEN_SET_SURFACE: u32 = 2
+priv const TOKEN_COMMIT: u32 = 3
+priv const TOKEN_DESTROY: u32 = 4
+
+/// Marks the window as wanting attention, for example in the task bar. The text is no token that the
+/// compositor gave, on purpose: KWin brings the window to the front with a real one, and then any
+/// program could take the focus by ringing the bell. Other compositors may ignore the request.
+pub fn Window.ask_attention(w: Window) needs { Wayland } {
+    if w.globals.activation == 0 { return }
+    send(w.globals.activation, ACTIVATION_ACTIVATE, [c"attention".as_ptr(), w.surface])
+}
+
+/// Asks for a token with which another program may come to the front. It arrives as
+/// `WindowEvent.TokenGiven`. False if the compositor has no such thing.
+pub fn Window.ask_token(mut w: Window) -> bool needs { Wayland } {
+    if w.globals.activation == 0 || w.globals.seat == 0 { return false }
+    if w.link_token != 0 { return true }
+    w.link_token = create(
+        w.globals.activation, ACTIVATION_GET_TOKEN, .ActivationToken, [0], w.queue
+    )
+    send(w.link_token, TOKEN_SET_SERIAL, [w.input_serial, w.globals.seat])
+    send(w.link_token, TOKEN_SET_SURFACE, [w.surface])
+    send(w.link_token, TOKEN_COMMIT, [])
+    true
+}
+
+/// The token, once.
+pub fn Window.take_token(mut w: Window) -> str { std.mem.replace(mut w.given_token, "") }
+
+/// The only event of a token is the token itself.
+priv fn note_token(mut w: Window, e: RawEvent) needs { Wayland } {
+    w.given_token = text_argument(w.words, e, 0)
+    destroy(w.link_token, TOKEN_DESTROY)
+    w.link_token = 0
+}

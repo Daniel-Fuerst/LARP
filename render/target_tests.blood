@@ -1,0 +1,97 @@
+namespace larp.render
+
+priv fn link_painter(columns: u64, rows: u64, theme: larp.core.Theme) -> Painter {
+    Painter.new(Layout {
+        width: columns * TEST_CELL_WIDTH, height: rows * TEST_CELL_HEIGHT
+        cell_width: TEST_CELL_WIDTH, cell_height: TEST_CELL_HEIGHT, padding: 0, baseline: 4
+    }, theme.clone())
+}
+
+/// How many pixels of a row of cells have a colour.
+priv fn count_colour(p: Painter, row: u64, colour: u32) -> u64 {
+    let size = p.layout().width * TEST_CELL_HEIGHT
+    let count: u64 = 0
+    for pixel in p.pixels()[row * size..(row + 1) * size] {
+        if pixel == colour { count = count + 1 }
+    }
+    count
+}
+
+test "S016 the link under the mouse has its own colour and line" {
+    let theme = larp.core.dark_theme()
+    let p = link_painter(20, 3, theme)
+    let t = larp.core.Terminal.new(20, 3)
+    t.feed(b"to https://e.org x")
+    let _ = draw_with_test_font(mut p, mut t)
+    assert count_colour(p, 0, theme.link) == 0
+    let before = p.pixels().to_vec()
+    assert t.point_at(.Some((0, 5)))
+    assert draw_with_test_font(mut p, mut t)
+    // One line below 13 cells, and the letters.
+    let with_line = count_colour(p, 0, theme.link)
+    assert with_line > 13 * TEST_CELL_WIDTH
+    assert count_colour(p, 1, theme.link) == 0
+    assert t.point_at(.None) && draw_with_test_font(mut p, mut t)
+    assert p.pixels() == before[..]
+    // Without a line only the letters are different.
+    theme.link_underline = .None
+    p.use_theme(theme.clone())
+    let _ = t.point_at(.Some((0, 5)))
+    let _ = draw_with_test_font(mut p, mut t)
+    let letters = count_colour(p, 0, theme.link)
+    assert letters > 0 && letters < with_line
+}
+
+test "S016 the target is shown at an edge and leaves nothing behind" {
+    let theme = larp.core.dark_theme()
+    let p = link_painter(10, 8, theme)
+    let t = larp.core.Terminal.new(10, 8)
+    t.feed(b"abc\r\nabc\r\nabc")
+    let _ = draw_with_test_font(mut p, mut t)
+    let before = p.pixels().to_vec()
+    p.show_target("abcd", .Lower)
+    assert draw_with_test_font(mut p, mut t)
+    assert count_colour(p, 7, theme.target) > 0 && count_colour(p, 6, theme.target) == 0
+    // Only as wide as the text.
+    assert count_colour(p, 7, theme.background) == 6 * TEST_CELL_WIDTH * TEST_CELL_HEIGHT
+    p.show_target("abcd", .Upper)
+    let _ = draw_with_test_font(mut p, mut t)
+    assert count_colour(p, 0, theme.target) > 0 && count_colour(p, 7, theme.target) == 0
+    // A long one takes three rows and says that it goes on.
+    p.show_target("abcdefghij".repeat(9), .Lower)
+    let _ = draw_with_test_font(mut p, mut t)
+    assert count_colour(p, 5, theme.target) > 0 && count_colour(p, 4, theme.target) == 0
+    assert p.target.len() == 3 && p.target[2][9].character() == 0x2026
+    p.hide_target()
+    let _ = draw_with_test_font(mut p, mut t)
+    assert p.pixels() == before[..]
+}
+
+test "S016 a flash covers everything for a moment" {
+    let theme = larp.core.dark_theme()
+    theme.bell = 0xffffff
+    theme.bell_strength = 100
+    let p = link_painter(6, 3, theme)
+    let t = larp.core.Terminal.new(6, 3)
+    t.feed(b"abc")
+    let _ = draw_with_test_font(mut p, mut t)
+    let before = p.pixels().to_vec()
+    p.set_flash(true)
+    assert draw_with_test_font(mut p, mut t)
+    for pixel in p.pixels() { assert pixel == 0xffffff }
+    // Nothing new, nothing to draw. New text lies below the flash, too.
+    p.set_flash(true)
+    assert !draw_with_test_font(mut p, mut t)
+    t.feed(b"\rabc")
+    assert draw_with_test_font(mut p, mut t)
+    for pixel in p.pixels() { assert pixel == 0xffffff }
+    p.set_flash(false)
+    let _ = draw_with_test_font(mut p, mut t)
+    assert p.pixels() == before[..]
+    theme.bell_strength = 50
+    p.use_theme(move theme)
+    p.set_flash(true)
+    let _ = draw_with_test_font(mut p, mut t)
+    assert p.pixels()[TEST_CELL_WIDTH * 5] != before[TEST_CELL_WIDTH * 5]
+    assert p.pixels()[TEST_CELL_WIDTH * 5] != 0xffffff
+}

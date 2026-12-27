@@ -32,6 +32,7 @@ priv enum Interface {
     Decoration, Keyboard, FakeInput, Pointer
     CursorShapeManager, CursorShapeDevice, DataDeviceManager, DataDevice, DataSource
     SelectionManager, SelectionDevice, SelectionSource
+    Activation, ActivationToken
 }
 
 priv fn interface_number(i: Interface) -> i32 {
@@ -43,6 +44,7 @@ priv fn interface_number(i: Interface) -> i32 {
         .Pointer => 19, .CursorShapeManager => 20, .CursorShapeDevice => 21
         .DataDeviceManager => 22, .DataDevice => 23, .DataSource => 24
         .SelectionManager => 25, .SelectionDevice => 26, .SelectionSource => 27
+        .Activation => 28, .ActivationToken => 29
     }
 }
 

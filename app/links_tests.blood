@@ -1,0 +1,148 @@
+namespace larp.app
+
+/// A stand-in for `xdg-open` that writes down what it gets.
+priv const OPENER: str =
+    "#!/bin/sh\nprintf '%s\\n' \"$$#\" \"$$1\" \"$${XDG_ACTIVATION_TOKEN:+token}\" >> \"$${0%/*}/log\"\n"
+
+test "S016 a link opens with Ctrl and a click, and only then" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let folder = new_config_folder("", "")?
+        let c = larp.platform.start_compositor()?
+        std.sys.write_text("$folder/opener", OPENER)?
+        let text = "see https://example.org/a;b$$(id)\\r\\n"
+        let file = "\\033]8;;file:///bin/sh\\007file\\033]8;;\\007"
+        let script = "chmod +x $folder/opener; printf '$text$file'; exec sleep 20"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        s.opener = "$folder/opener"
+        s.window.show_maximized(true)
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 500).is_none()
+        let shapes: Vec<larp.core.PointerShape> = []
+        let targets: Vec<str> = []
+        if hands is .Some(h) {
+            // Without Ctrl it is ordinary text.
+            point_at(mut s, h, 0, 8)
+            h.press(.Left, true)
+            h.press(.Left, false)
+            assert run_for(mut s, 100).is_none()
+            shapes.push(pointer_shape(s))
+            targets.push(s.painter.target_text())
+            h.key(KEY_LEFT_CTRL, true)
+            assert run_for(mut s, 100).is_none()
+            shapes.push(pointer_shape(s))
+            targets.push(s.painter.target_text())
+            // Next to it.
+            point_at(mut s, h, 0, 1)
+            h.press(.Left, true)
+            h.press(.Left, false)
+            assert run_for(mut s, 100).is_none()
+            targets.push(s.painter.target_text())
+            // A type that LARP does not open.
+            point_at(mut s, h, 1, 1)
+            h.press(.Left, true)
+            h.press(.Left, false)
+            assert run_for(mut s, 200).is_none()
+            shapes.push(pointer_shape(s))
+            targets.push(s.painter.target_text())
+            // Let go somewhere else.
+            point_at(mut s, h, 0, 8)
+            h.press(.Left, true)
+            point_at(mut s, h, 5, 1)
+            h.press(.Left, false)
+            assert run_for(mut s, 100).is_none()
+        }
+        let early = std.sys.Fs.read_text("$folder/log") ?? "nothing"
+        if hands is .Some(h) {
+            point_at(mut s, h, 0, 8)
+            h.press(.Left, true)
+            h.press(.Left, false)
+            assert run_for(mut s, 500).is_none()
+            h.key(KEY_LEFT_CTRL, false)
+            assert run_for(mut s, 100).is_none()
+            targets.push(s.painter.target_text())
+        }
+        let log = std.sys.Fs.read_text("$folder/log") ?? "nothing"
+        let helpers = s.helpers.len()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        std.sys.Fs.remove_tree(folder)?
+        assert shapes == [.Text, .Hand, .Text]
+        // The shell signs in the address are only text.
+        let address = "https://example.org/a;b$$(id)"
+        assert targets == ["", address.clone(), "", "Not opened: file:///bin/sh", ""]
+        assert early == "nothing"
+        assert log == "1\n$address\ntoken\n"
+        assert helpers == 0
+    }
+}
+
+test "S016 a missing program for links gives a message" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sleep", "20"])?
+        s.opener = "/no/such/program"
+        assert run_for(mut s, 100).is_none()
+        s.link_to_open = .Some("https://example.org")
+        open_link(mut s, "")
+        let has_notice = s.painter.hide_notice()
+        // Whatever comes this far is checked once more.
+        s.link_to_open = .Some("file:///bin/sh")
+        open_link(mut s, "")
+        let has_other = s.painter.hide_notice()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert has_notice && !has_other
+    }
+}
+
+test "S016 the bell flashes once, and then the window is as before" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let ring = "i=0; while [ $$i -lt 1000 ]; do printf '\\007'; i=$$((i+1)); done"
+        let script = "sleep 0.4; $ring; exec sleep 20"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        s.configuration.settings.bell.flashes = true
+        assert run_for(mut s, 200).is_none()
+        let before = s.painter.pixels().to_vec()
+        let frames = s.frames
+        assert run_for(mut s, 900).is_none()
+        let after = s.painter.pixels().to_vec()
+        let more = s.frames - frames
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert after == before
+        // One frame with the flash, and one without.
+        assert more == 2
+    }
+}
+
+/// Who has the focus, this window and another one, shortly after the other one opened and later.
+priv fn focus_beside_another(c: larp.platform.Compositor, mut s: Session) -> Vec<(bool, bool)>
+    needs { larp.platform.Desktop } {
+    let seen: Vec<(bool, bool)> = []
+    match try open_test_session(c, ["sleep", "20"]) {
+        .Ok(other) => {
+            for i in 0..40u64 {
+                let _ = run_for(mut other, 20)
+                let _ = run_for(mut s, 20)
+                if i == 12 || i == 39 { seen.push((s.has_focus, other.has_focus)) }
+            }
+            close_session(move other)
+        }
+        .Err(_) => {}
+    }
+    seen
+}
+
+test "S016 the bell never takes the focus from another window" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "sleep 1; printf '\\007'; exec sleep 20"])?
+        assert run_for(mut s, 200).is_none()
+        let seen = focus_beside_another(c, mut s)
+        let has_asked = s.bell.has_asked_attention()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert seen == [(false, true), (false, true)] && has_asked
+    }
+}

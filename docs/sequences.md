@@ -11,6 +11,7 @@ unless a default is given.
 
 | Input | Effect | Test |
 |---|---|---|
+| BEL (0x07) | the bell: the window asks for attention, or flashes | S016 the bell is heard once by the terminal |
 | BS (0x08) | one column left | S001 backspace stops at the edge |
 | HT (0x09) | next tab stop | S001 tabs |
 | LF, VT, FF (0x0a to 0x0c) | next row, scrolls at the bottom | S001 text with line breaks |
@@ -48,6 +49,7 @@ unless a default is given.
 | `CSI n S`, `T` | SU, SD | scroll up, down | S001 scrolling stays inside the region |
 | `CSI n b` | REP | repeat the last character, at most one screen full | S001 repeat the last character |
 | `CSI n ; n r` | DECSTBM | scroll region, at least two rows | S001 scrolling stays inside the region |
+| `CSI 22 t`, `CSI 23 t` | XTWINOPS | put the title aside, take it back; at most 10. No other window operation is supported, and none is ever answered | S016 a program puts the title aside and takes it back |
 | `CSI s`, `CSI u` | SCOSC, SCORC | like `ESC 7` and `ESC 8` | S001 save and restore the cursor |
 | `CSI n SP q` | DECSCUSR | cursor shape: 0 the user's, 1 and 2 block, 3 and 4 underline, 5 and 6 beam; odd ones blink. Leaving the alternate screen restores the earlier one | S009 a program chooses the shape and gives it back |
 | `CSI ! p` | DECSTR | soft reset, keeps the text | S001 soft reset keeps the text |
@@ -60,6 +62,8 @@ for `52`, once the user allowed it, 1,400,000.
 
 | Input | Effect | Test |
 |---|---|---|
+| `0;TITLE`, `2;TITLE` | the title of the window: at most 256 characters, without control characters, invisible ones and those that turn the direction. Empty means `LARP` | S016 a program sets the title, without control characters and limited |
+| `8;PARAMETERS;ADDRESS` | the following text is a link, until `8;;`. The address has at most 2,048 signs, only those allowed in addresses. The parameters have no effect | S016 a program sets links with a text of their own |
 | `4;N;COLOUR` | set colour `N` of 256, also several pairs | S008 programs change colours for this terminal |
 | `10;COLOUR`, `11`, `12` | set the colour of the text, the background, the cursor; more values go to the next ones | S008 programs change colours for this terminal |
 | `?` instead of a colour | answer with the colour as `rgb:RRRR/GGGG/BBBB` | S008 programs can ask for colours |
@@ -157,5 +161,3 @@ Ctrl.
 - The mouse formats 1005 and 1015 and the mode 9 are not supported, see S012.
 - Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
   on its keys.
-- Later stories add: marked
-  pasting (S011), mouse and focus (S012), titles, links and the bell (S016).

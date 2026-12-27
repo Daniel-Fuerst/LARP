@@ -7,6 +7,8 @@ pub enum PointerShape {
     Text
     Arrow
     Crosshair
+    /// A click opens a link.
+    Hand
     Hidden
 }
 
@@ -28,9 +30,11 @@ pub struct PointerState {
     pub is_typing: bool = false
     /// A click goes to the program, which has things to click on instead of text to select.
     pub is_for_program: bool = false
+    pub is_on_link: bool = false
 }
 
 pub fn PointerSettings.shape_for(s: PointerSettings, now: PointerState) -> PointerShape {
     if now.is_typing && s.hides_while_typing { return .Hidden }
+    if now.is_on_link { return .Hand }
     if now.is_for_program { .Arrow } else { s.shape }
 }

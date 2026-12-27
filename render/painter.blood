@@ -65,6 +65,11 @@ pub struct Painter {
     priv notice_text: str
     priv notice: Vec<Vec<larp.core.Cell>>
     priv is_question: bool
+    /// Where the link under the mouse leads to, see `target.blood`.
+    priv target_text: str
+    priv target: Vec<Vec<larp.core.Cell>>
+    priv target_edge: Edge
+    priv is_flashing: bool
     /// The colours of the terminal in the last frame.
     priv colour_version: u64
     priv blends: Blends
@@ -78,6 +83,7 @@ pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
         postponed: [], clusters_version: 0
         cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None
         notice_text: "", notice: [], is_question: false
+        target_text: "", target: [], target_edge: .Lower, is_flashing: false
         colour_version: 0, blends: new_blends()
     }
 }
@@ -100,6 +106,7 @@ pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
     if !has_same_images { forget_images(mut p) }
     p.pixels = Vec.filled<u32>(layout.width * layout.height, 0)
     lay_out_notice(mut p)
+    lay_out_target(mut p)
     p.is_all_changed = true
 }
 
@@ -140,6 +147,8 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
         p.postponed.clear()
         p.is_all_changed = true
     }
+    // The flash lies on top of everything, so nothing can be drawn alone.
+    if p.is_flashing && has_due_row(p, t) { p.is_all_changed = true }
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
         let look = look_of(t, t.cell(row, 0))
@@ -152,6 +161,12 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
     for i in 0..p.notice.len() {
         for column in 0..p.notice[i].len() {
             let cell = p.notice[i][column]
+            want_glyph(mut p, cell, cell.character())
+        }
+    }
+    for i in 0..p.target.len() {
+        for column in 0..p.target[i].len() {
+            let cell = p.target[i][column]
             want_glyph(mut p, cell, cell.character())
         }
     }
@@ -244,16 +259,14 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
     }
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
-        let selected = t.selection_in_row(row)
+        let special = special_columns(t, row)
         let look = look_of(t, t.cell(row, 0))
         let lines = lines_of(p.layout, row)
         for column in 0..columns_shown(p, t) {
             let cell = t.cell(row, column)
             if cell.is_tail() { continue }
-            if column >= selected.0 && column < selected.1 {
-                draw_selected_cell(mut p, t, cell, row, column)
-                continue
-            }
+            if column >= special.0 && column < special.1
+                && draw_special_cell(mut p, t, cell, row, column) { continue }
             if cell.style_number() != look.style { look = look_of(t, cell) }
             if look.form & HAS_EFFECTS != 0 {
                 draw_effects(mut p, t, cell, row, column)
@@ -268,6 +281,8 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
     if p.changed.len() > 0 {
         draw_notice(mut p)
         draw_indicator(mut p)
+        draw_target(mut p)
+        if p.is_flashing { draw_flash(mut p) }
     }
     p.cursor = cursor
     p.is_all_changed = false
@@ -412,13 +427,37 @@ priv fn draw_in(
     draw_text_lines(mut p, style, area, c.under, c.text)
 }
 
+/// The columns of a row between which some cells are selected or belong to the link under the mouse.
+@inline(always)
+priv fn special_columns(t: larp.core.Terminal, row: u64) -> (u64, u64) {
+    let selected = t.selection_in_row(row)
+    let link = t.link_in_row(row)
+    if link.1 == 0 { return selected }
+    if selected.1 == 0 { return link }
+    (std.num.min(selected.0, link.0), std.num.max(selected.1, link.1))
+}
+
+/// False if the cell is as usual.
 @inline(never)
-priv fn draw_selected_cell(
+priv fn draw_special_cell(
     mut p: Painter, t: larp.core.Terminal, cell: larp.core.Cell, row: u64, column: u64
-) {
-    let text = p.theme.selection_text
-    let colours = CellColours { text, background: p.theme.selection, under: text }
-    draw_in(mut p, t.style_of(cell), cell, row, column, colours)
+) -> bool {
+    let style = t.style_of(cell)
+    let link = t.link_in_row(row)
+    let is_link = column >= link.0 && column < link.1
+    if is_link { style.underline = p.theme.link_underline }
+    let selected = t.selection_in_row(row)
+    if column >= selected.0 && column < selected.1 {
+        let text = p.theme.selection_text
+        let colours = CellColours { text, background: p.theme.selection, under: text }
+        draw_in(mut p, style, cell, row, column, colours)
+        return true
+    }
+    if !is_link { return false }
+    let text = p.theme.link
+    let background = if style.inverse { t.text_colour(style) } else { t.background_colour(style) }
+    draw_in(mut p, style, cell, row, column, CellColours { text, background, under: text })
+    true
 }
 
 /// Text in one colour on another. `key` is that of a glyph.

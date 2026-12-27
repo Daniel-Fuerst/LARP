@@ -4,7 +4,7 @@ namespace larp.core
 @inline(never)
 priv fn select_style(mut t: Terminal) {
     let pen = t.pen
-    if t.parser.count == 0 { pen = Style.plain() }
+    if t.parser.count == 0 { pen = plain_with_link(pen) }
     let i: u64 = 0
     while i < t.parser.count {
         let code = parameter_or(t.parser, i, 0)
@@ -31,6 +31,10 @@ priv fn select_style(mut t: Terminal) {
     }
     set_pen(mut t, pen)
 }
+
+/// A link has a start and an end of its own.
+@inline(always)
+priv fn plain_with_link(pen: Style) -> Style { Style { link: pen.link, ..Style.plain() } }
 
 @inline(always)
 priv fn set_colour(mut pen: Style, code: u64, colour: Colour) {
@@ -118,7 +122,7 @@ priv fn apply_code(mut pen: Style, code: u64) {
         return
     }
     match code {
-        0 => pen = Style.plain()
+        0 => pen = plain_with_link(pen)
         1 => pen.bold = true
         2 => pen.dim = true
         3 => pen.italic = true

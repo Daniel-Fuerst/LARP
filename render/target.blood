@@ -1,0 +1,87 @@
+// Where the link under the mouse leads to, in a corner of the window that the mouse is not in, and
+// the flash for the bell.
+namespace larp.render
+
+/// Rows for one target. The rest of a longer one is left out.
+priv const MAX_TARGET_ROWS: u64 = 3
+
+/// Shows a text until `hide_target`, at the upper or the lower edge.
+pub fn Painter.show_target(mut p: Painter, text: str, edge: Edge) {
+    if p.target_text == text && p.target_edge == edge { return }
+    p.target_text = text.clone()
+    p.target_edge = edge
+    lay_out_target(mut p)
+    p.is_all_changed = true
+}
+
+@derive(Copy, Eq, Show)
+pub enum Edge { Upper, Lower }
+
+pub fn Painter.hide_target(mut p: Painter) {
+    if p.target_text.is_empty() { return }
+    p.target_text = ""
+    p.target.clear()
+    p.is_all_changed = true
+}
+
+pub fn Painter.target_text(p: Painter) -> str { p.target_text.clone() }
+
+priv fn lay_out_target(mut p: Painter) {
+    let columns = p.layout.columns()
+    p.target = larp.core.message_cells(p.target_text, columns)
+    let most = std.num.min(MAX_TARGET_ROWS, p.layout.rows())
+    if p.target.len() <= most { return }
+    p.target.truncate(most)
+    // The reader has to see that something is missing.
+    let sign = larp.core.message_cells("\u{2026}", columns)
+    if sign.is_empty() { return }
+    let last = p.target[most - 1].len()
+    if last > 0 { p.target[most - 1][last - 1] = sign[0][0] }
+}
+
+@inline(never)
+priv fn draw_target(mut p: Painter) {
+    if p.target.is_empty() { return }
+    let l = p.layout
+    let rows = p.target.len()
+    let first = if p.target_edge == .Upper { 0 } else { l.rows() - std.num.min(rows, l.rows()) }
+    let longest: u64 = 0
+    for line in p.target { longest = std.num.max(longest, line.len()) }
+    // The margin on the right is that on the left.
+    let width = std.num.min(longest * l.cell_width + l.padding * 2, l.width)
+    let from = if p.target_edge == .Upper { 0 } else { top_of(l, first) }
+    let to = if p.target_edge == .Upper { top_of(l, rows) } else { l.height }
+    let (text, background) = (p.theme.target_text, p.theme.target)
+    for y in std.num.min(from, l.height)..std.num.min(to, l.height) {
+        let line = p.pixels.items.slice_mut(y * l.width, y * l.width + width)
+        for pixel in mut line { pixel = background }
+    }
+    for i in 0..rows {
+        for column in 0..p.target[i].len() {
+            let cell = p.target[i][column]
+            if cell.is_tail() { continue }
+            let lines = lines_of(l, first + i)
+            paint_cell(mut p, cell.character(), cells_of(cell), lines, column, text, background)
+        }
+    }
+}
+
+/// Covers the window with the colour of the bell, as far as the theme says, or stops that.
+pub fn Painter.set_flash(mut p: Painter, is_on: bool) {
+    if p.is_flashing == is_on { return }
+    p.is_flashing = is_on
+    p.is_all_changed = true
+}
+
+@inline(never)
+priv fn draw_flash(mut p: Painter) {
+    let colour = p.theme.bell
+    let amount = (p.theme.bell_strength * 255 / 100).to_u32()
+    for pixel in mut p.pixels { pixel = mix(colour, pixel, amount) }
+}
+
+/// Some row differs from the last frame.
+priv fn has_due_row(p: Painter, t: larp.core.Terminal) -> bool {
+    for row in 0..rows_shown(p, t) { if is_row_due(p, t, row) { return true } }
+    false
+}

@@ -61,6 +61,12 @@ priv fn use_pointer(mut w: Window, exists: bool) needs { Wayland } {
     }
 }
 
+/// Where the mouse is, in pixels of the display, while it is over the window.
+pub fn Window.pointer_place(w: Window) -> Option<(i64, i64)> {
+    if w.pointer.serial == 0 { return .None }
+    .Some((w.pointer.x, w.pointer.y))
+}
+
 /// The pointer over the window. The desktop decides how each shape looks and how large it is.
 pub fn Window.set_pointer(mut w: Window, shape: larp.core.PointerShape) needs { Wayland } {
     w.pointer.wanted = shape
@@ -79,6 +85,7 @@ priv fn tell_pointer(mut w: Window) needs { Wayland } {
             return
         }
         .Arrow => 1
+        .Hand => 4
         .Crosshair => 8
         .Text => 9
     }

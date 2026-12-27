@@ -447,11 +447,6 @@ test "S009 losing the focus changes the cursor" {
     }
 }
 
-priv fn pointer_now(s: Session) -> larp.core.PointerShape {
-    let state = larp.core.PointerState { is_typing: s.is_typing }
-    s.configuration.settings.pointer.shape_for(state)
-}
-
 test "S010 the pointer hides while typing and returns when the mouse moves" {
     provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
         let c = larp.platform.start_compositor()?
@@ -465,10 +460,10 @@ test "S010 the pointer hides while typing and returns when the mouse moves" {
             let _ = run_for(mut s, 100)
             h.tap(KEY_A)
             let _ = run_for(mut s, 100)
-            shapes.push(pointer_now(s))
+            shapes.push(pointer_shape(s))
             h.move_to(810, 500)
             let _ = run_for(mut s, 100)
-            shapes.push(pointer_now(s))
+            shapes.push(pointer_shape(s))
         }
         let status = run_for(mut s, 50)
         close_session(move s)

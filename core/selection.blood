@@ -90,6 +90,12 @@ priv fn selected_span(t: Terminal) -> Option<Span> {
 pub fn Terminal.selection_in_row(t: Terminal, row: u64) -> (u64, u64) {
     if t.selection.is_none() { return (0, 0) }
     let .Some(span) = selected_span(t) else { return (0, 0) }
+    columns_of(t, span, row)
+}
+
+/// The columns of a row of the view that are in `span`.
+@inline(always)
+priv fn columns_of(t: Terminal, span: Span, row: u64) -> (u64, u64) {
     let start = place_in_view(t, row, 0)
     if span.to < start || span.from >= start + t.columns { return (0, 0) }
     let from = std.num.max(span.from, start) - start

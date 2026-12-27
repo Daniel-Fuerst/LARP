@@ -45,6 +45,13 @@ Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with
 | `frames.heavy_thickness` | heavy lines of frames, 1 to 40 | `3` | `3` |
 | `placeholder.thickness` | the frame in place of a character that no font has, 1 to 20. It has the colour of the text | `1` | `1` |
 | `placeholder.margin` | space around that frame, 0 to 20 | `1` | `1` |
+| `link.color` | the link under the mouse while Ctrl is held, and its line | `#93bcff` | `#2563c9` |
+| `link.underline` | its line: `"none"`, `"single"`, `"double"`, `"curly"`, `"dotted"` or `"dashed"`. Thickness and place are those of `underline` | `"single"` | `"single"` |
+| `link.target_background` | the box that shows where the link leads to | `#2c3444` | `#dfe5ef` |
+| `link.target_text` | its letters | `#e6e9f0` | `#2b303b` |
+| `bell.color` | the flash for the bell, if `bell.flash` is on in the settings | `#d5d9e3` | `#2b303b` |
+| `bell.strength` | how much of the window the flash covers, in percent | `20` | `20` |
+| `bell.duration` | how long it lasts, 20 to 1000 milliseconds | `120` | `120` |
 | `notice.background` | messages of LARP at the lower edge of the window | `#4a3b16` | `#fbe6a9` |
 | `notice.text` | their letters | `#f6e7bd` | `#3b2f0b` |
 | `question.background` | the question before several lines are pasted | `#57272c` | `#f9d3d6` |

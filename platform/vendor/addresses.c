@@ -7,7 +7,8 @@ extern const struct wl_interface xdg_wm_base_interface, xdg_surface_interface,
     zxdg_decoration_manager_v1_interface, zxdg_toplevel_decoration_v1_interface,
     org_kde_kwin_fake_input_interface, wp_cursor_shape_manager_v1_interface,
     wp_cursor_shape_device_v1_interface, zwp_primary_selection_device_manager_v1_interface,
-    zwp_primary_selection_device_v1_interface, zwp_primary_selection_source_v1_interface;
+    zwp_primary_selection_device_v1_interface, zwp_primary_selection_source_v1_interface,
+    xdg_activation_v1_interface, xdg_activation_token_v1_interface;
 
 /* The order is that of `Interface` in wayland.blood. */
 static const struct wl_interface *const interfaces[] = {
@@ -22,6 +23,7 @@ static const struct wl_interface *const interfaces[] = {
     &wl_data_device_manager_interface, &wl_data_device_interface, &wl_data_source_interface,
     &zwp_primary_selection_device_manager_v1_interface,
     &zwp_primary_selection_device_v1_interface, &zwp_primary_selection_source_v1_interface,
+    &xdg_activation_v1_interface, &xdg_activation_token_v1_interface,
 };
 
 const void *larp_interface(int number) { return interfaces[number]; }

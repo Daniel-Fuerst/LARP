@@ -1,0 +1,52 @@
+// The bell. A program can ring it as often as it likes; the user is told once.
+namespace larp.core
+
+/// Part of the settings.
+@derive(Copy)
+pub struct BellSettings { pub flashes: bool }
+
+/// The window flashes again only after the bell was silent for this long, in nanoseconds. Fast
+/// flashing is dangerous for some people.
+pub const BELL_REST: u64 = 1000000000
+
+/// What the user was told already.
+@derive(Copy)
+pub struct Bell {
+    priv last: Option<u64> = .None
+    /// Until the window has the focus again.
+    priv has_asked: bool = false
+}
+
+/// What has to happen now.
+@derive(Copy, Eq, Show)
+pub struct BellEffect {
+    /// The desktop marks the window.
+    pub asks_attention: bool
+    pub flashes: bool
+}
+
+pub fn new_bell() -> Bell { Bell {} }
+
+pub fn Bell.ring(mut b: Bell, settings: BellSettings, now: u64, has_focus: bool) -> BellEffect {
+    let is_new = match b.last {
+        .Some(last) => now >= last + BELL_REST
+        .None => true
+    }
+    b.last = .Some(now)
+    if has_focus { b.has_asked = false }
+    let asks_attention = !has_focus && !b.has_asked
+    if asks_attention { b.has_asked = true }
+    BellEffect { asks_attention, flashes: settings.flashes && is_new }
+}
+
+/// The user looks at the window. The next bell without focus counts again.
+pub fn Bell.note_focus(mut b: Bell) { b.has_asked = false }
+
+pub fn Bell.has_asked_attention(b: Bell) -> bool { b.has_asked }
+
+/// The bell rang since the last call.
+pub fn Terminal.take_bell(mut t: Terminal) -> bool {
+    let has_rung = t.has_rung
+    t.has_rung = false
+    has_rung
+}

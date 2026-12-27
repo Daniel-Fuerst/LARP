@@ -2,7 +2,7 @@
 namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
-priv const FRAGMENTS: [str; 58] = [
+priv const FRAGMENTS: [str; 66] = [
     "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
     "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
     "X", "S", "T", "b", "r", "m", "h", "l",
@@ -13,6 +13,8 @@ priv const FRAGMENTS: [str; 58] = [
         "\x1b]4;1;?\x07", "\x1b]10;#fff\x1b\\", "\x1b]11;rgb:1/2/3;?;?\x07", "\x1b]104\x07"
         "\x1b]", ";", "\x1b[3 q", " q"
         "\x1b[?1003h", "\x1b[?2004h", "\x1b]52;c;YWJj\x07"
+        "\x1b]8;;https://a.b/c\x07", "\x1b]8;id=1;file:///x\x1b\\", "\x1b]8;;\x07", "https://a.b"
+        "\x1b]2;", "\x1b]2;a\u{202e}b\x07", "\x1b[22t", "\x1b[23;2t"
 ]
 
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
@@ -47,6 +49,9 @@ priv fn check_state(t: Terminal) needs { std.test.Asserts } {
     assert t.styles.count <= t.styles.styles.len()
     assert t.replies.len() <= MAX_REPLIES
     assert t.scrolled <= t.history_length()
+    for row in 0..t.rows { let _ = link_at(t, place_in_view(t, row, t.columns / 2)) }
+    assert clean_title(std.bytes.of_str(t.title).view_of()) == t.title
+    assert t.kept_titles.len() <= MAX_KEPT_TITLES && t.links.targets.len() <= MAX_LINKS
     for row in 0..t.rows { assert view_start(t, row) + t.columns <= t.grid.cells.len() }
     check_grid(t.grid, t.styles.count)
     check_grid(t.hidden_grid, t.styles.count)

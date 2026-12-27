@@ -43,6 +43,7 @@ priv fn report_mouse(mut s: Session, action: larp.core.MouseAction, cell: (u64, 
 priv fn use_button(mut s: Session, press: larp.platform.ButtonPress)
     needs { larp.platform.Desktop } {
     let button = press.button
+    if button == .Left && use_link(mut s, press) { return }
     // Whoever got the press also gets the end of it, whatever changed meanwhile.
     if !press.is_down && s.reported_button == .Some(button) {
         s.reported_button = .None

@@ -62,6 +62,13 @@ pub struct Terminal {
     priv cursor_wish: Option<CursorStyle>
     priv earlier_wish: Option<CursorStyle>
     priv selection: Option<Selection>
+    priv links: LinkTable
+    /// The link under the mouse.
+    priv pointed: Option<PointedLink>
+    priv title: str
+    priv is_title_changed: bool
+    priv kept_titles: Vec<str>
+    priv has_rung: bool
     /// One number for the text of each selected row that was on the screen at the last look, see
     /// `check_selection`. There is room for all rows of the screen.
     priv selected_texts: Vec<u64>
@@ -111,6 +118,8 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         sends_cursor_keys: false, scrolled: 0, is_view_changed: false
         replies: std.bytes.Bytes.with_capacity(MAX_REPLIES), colours: new_colours(dark_theme())
         cursor_wish: .None, earlier_wish: .None, selection: .None
+        links: new_link_table(), pointed: .None, title: "", is_title_changed: false
+        kept_titles: [], has_rung: false
         selected_texts: Vec.with_capacity<u64>(h), marks_paste: false, clipboard_wish: .None
         mouse_reports: .Nothing, has_long_mouse_format: false, reports_focus: false
     }

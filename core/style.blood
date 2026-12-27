@@ -27,13 +27,15 @@ pub struct Style {
     pub inverse: bool
     pub hidden: bool
     pub struck: bool
+    /// The number of a target in `LinkTable`, or zero.
+    priv link: u32
 }
 
 pub fn Style.plain() -> Style {
     Style {
         foreground: .Default, background: .Default, underline_colour: .Default, underline: .None
         bold: false, dim: false, italic: false, blink: false, inverse: false, hidden: false
-        struck: false
+        struck: false, link: 0
     }
 }
 
@@ -70,7 +72,7 @@ priv fn hash_style(s: Style) -> u64 {
         | (underline_bits(s.underline) << 7)
     let h = colour_bits(s.foreground) | (colour_bits(s.background) << 32)
     h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9
-    h = h ^ colour_bits(s.underline_colour) ^ (flags << 32)
+    h = h ^ colour_bits(s.underline_colour) ^ (flags << 32) ^ (s.link.to_u64() << 44)
     h = (h ^ (h >> 32)) * 0x94d049bb133111eb
     h ^ (h >> 31)
 }

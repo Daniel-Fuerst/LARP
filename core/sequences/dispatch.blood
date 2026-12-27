@@ -6,6 +6,7 @@ namespace larp.core
 @inline(never)
 priv fn run_control(mut t: Terminal, b: u8) {
     match b {
+        0x07 => t.has_rung = true
         0x08 => backspace(mut t)
         0x09 => tab_forward(mut t, 1)
         0x0a | 0x0b | 0x0c => line_feed(mut t)
@@ -93,6 +94,7 @@ priv fn run_plain_csi(mut t: Terminal, final: u8) {
         'm' => select_style(mut t)
         'n' => reply_status(mut t)
         'r' => set_scroll_region(mut t)
+        't' => window_operation(mut t)
         's' => if t.parser.count == 0 { save_cursor(mut t) }
         'u' => restore_cursor(mut t)
         _ => {}

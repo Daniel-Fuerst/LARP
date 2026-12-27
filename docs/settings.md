@@ -17,6 +17,7 @@ LARP works without any file. To change something, create `$XDG_CONFIG_HOME/larp/
 | `pointer.shape` | the mouse pointer over text: `"text"` (an I-beam), `"arrow"` or `"crosshair"` | `"text"` |
 | `pointer.hide_while_typing` | hide the pointer until the mouse moves | `false` |
 | `paste.confirm_lines` | ask before pasting several lines into a program that would run them at once | `true` |
+| `bell.flash` | the window flashes briefly when a program rings the bell, at most once until the bell was silent for a second. Without focus the window asks for attention in any case | `false` |
 | `clipboard.programs_may_set` | programs can put text into the clipboard (OSC 52), for example over SSH; they can never read it | `false` |
 | `scrollback.lines` | rows that are kept above the screen, from 0 to 1000000 | `10000` |
 
@@ -33,7 +34,7 @@ lines = 50000
 
 ## Changes and mistakes
 
-- LARP notices when you save. The theme, the font and its size, the cursor, the pointer, pasting and the clipboard apply
+- LARP notices when you save. The theme, the font and its size, the cursor, the pointer, the bell, pasting and the clipboard apply
   to open windows at once; the other settings apply to new windows.
 - If the folder `larp` did not exist when a window was opened, that window does not notice it.
 - A wrong value leaves the default, an unknown name is ignored, and a file that is not valid TOML is not used at

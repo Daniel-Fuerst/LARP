@@ -56,6 +56,8 @@ display changes, so larger text means fewer columns and never a larger window.
 | `pointer_look.blood` | Which mouse pointer to show |
 | `history.blood` | The view into the history, and emptying it |
 | `selection.blood`, `clicks.blood` | Selecting text, what belongs to a word or line, and removing the selection when its text changes |
+| `links.blood` | Links of programs in a table that styles refer to by number; addresses in the text; which types may open |
+| `title.blood`, `bell.blood` | The cleaned title; what a bell may still cause |
 | `paste.blood` | Cleans and marks pasted text, and words the question |
 | `shortcuts.blood`, `zoom.blood` | Keys that LARP acts on itself; the next text size |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
@@ -86,6 +88,8 @@ What to know before changing it:
 - **Wide characters** are two cells, `is_wide` and `is_tail`. `split_at` keeps halves from staying behind;
   call it at both ends of a range before changing it.
 - **The cursor is not part of the changed rows.** Whoever draws it compares it with the last position.
+- **Links** belong to the style of a cell. `SGR 0` keeps them, only `OSC 8` ends them. The app calls
+  `point_at` in every turn, so a link is only looked for while Ctrl is held.
 - **A gap** is the last cell of a row in which a wide character did not fit. It is no text and goes away
   when the text is wrapped anew.
 
@@ -112,6 +116,9 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
   `paint_coloured`; handing over the `Glyph` made all drawing 9 % slower.
 - **Cursor shapes** are functions of their own in `cursor_shapes.blood`. A new one is a line in `draw_cursor`
   and a name in `core/cursor_look.blood`.
+- **A link under the mouse** is one more kind of special cells, next to selected ones: `draw` asks once per
+  row for their columns. `target.blood` draws the box with the target, and the flash of the bell on top of
+  everything, which is why every change during a flash repaints the window.
 - **`blend_image`** only knows the memory it works on, not `Painter`. That made drawing 10 % faster.
 
 ## Settings and themes
@@ -136,6 +143,8 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `keyboard.blood` | Key numbers to characters with xkbcommon; dead keys; repetition |
 | `pointer.blood` | Wheel and touchpad: collects what belongs together. Tells the compositor the pointer's shape |
 | `clipboard.blood` | Both clipboards. Text moves through pipes a part at a time, so a slow program never blocks |
+| `activation.blood` | Asks for attention, and for the permission that lets a browser come to the front |
+| `opening.blood` | Starts `xdg-open` for a link, without a shell |
 | `files.blood` | Finds, reads and watches the files of the user |
 | `font.blood`, `font_cache.blood` | The main font, bold and italic from their first use on; which file fontconfig chose |
 | `fallback.blood`, `ligatures.blood` | Images of characters, from the main font or another one; accents, emoji in colour, joined emoji |

@@ -1,0 +1,74 @@
+// The title of the window, which programs set (OSC 0 and 2). It is only shown. No answer ever
+// contains it, because a program could then type into the shell.
+namespace larp.core
+
+/// Characters of a title. The rest is left out.
+pub const MAX_TITLE: u64 = 256
+/// Titles that a program can put aside.
+priv const MAX_KEPT_TITLES: u64 = 10
+
+/// The title if it changed since the last call. Empty if the program wants none.
+pub fn Terminal.take_title(mut t: Terminal) -> Option<str> {
+    if !t.is_title_changed { return .None }
+    t.is_title_changed = false
+    .Some(t.title.clone())
+}
+
+pub fn Terminal.has_new_title(t: Terminal) -> bool { t.is_title_changed }
+
+priv fn title_command(mut t: Terminal, start: u64) {
+    let from = std.num.min(start, t.parser.text.len())
+    let title = clean_title(t.parser.text.view_of()[from..])
+    use_title(mut t, title)
+}
+
+priv fn use_title(mut t: Terminal, title: str) {
+    if title == t.title { return }
+    t.title = title.clone()
+    t.is_title_changed = true
+}
+
+/// Without control characters, and without signs that are invisible or turn the direction of the
+/// text: a title could look like another one with them.
+priv fn clean_title(text: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let count: u64 = 0
+    let reader = Utf8Reader {}
+    for b in text {
+        let c = b.to_u32()
+        if reader.missing != 0 || b >= 0x80 {
+            let .Done(done) = read_utf8(mut reader, b) else { continue }
+            c = done
+        }
+        if count == MAX_TITLE { break }
+        if is_unwanted(c) { continue }
+        push_utf8(mut out, c)
+        count = count + 1
+    }
+    out.to_str() ?? ""
+}
+
+priv fn is_unwanted(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0xad || c == 0x61c || c == 0xfeff
+        || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e)
+        || (c >= 0x2060 && c <= 0x206f) || (c >= 0xfff9 && c <= 0xfffb)
+        || (c >= 0xe0000 && c <= 0xe0fff)
+}
+
+/// `CSI 22 t` puts the title aside and `CSI 23 t` takes it back. Editors do that at their start and
+/// end. Other window operations, such as asking for the title, are not supported.
+priv fn window_operation(mut t: Terminal) {
+    // 1 is the title of the icon, which LARP does not have.
+    if parameter_or(t.parser, 1, 0) == 1 { return }
+    match parameter_or(t.parser, 0, 0) {
+        22 => {
+            if t.kept_titles.len() == MAX_KEPT_TITLES { let _ = t.kept_titles.remove(0) ?? "" }
+            t.kept_titles.push(t.title.clone())
+        }
+        23 => {
+            let title = t.kept_titles.pop() ?? { return }
+            use_title(mut t, title)
+        }
+        _ => {}
+    }
+}

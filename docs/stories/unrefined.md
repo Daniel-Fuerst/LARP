@@ -15,4 +15,7 @@ Ideas and open points that are not stories yet. A refined entry becomes a story 
 - Exact places for accents and right-to-left or joined scripts; needs HarfBuzz and an ADR. Found during S014.
 - Tell programs that joined emoji count as one character (private mode 2027). Found during S014.
 - Emoji fonts of the kind COLR version 1. Found during S014.
+- Open links to files and other types, if the user allows them. Found during S016.
+- Links without the mouse, for example with letters to press. Found during S016.
+- Ask for attention on compositors other than KWin. Found during S016.
 - Settings for the size of a new window and for the rows that one notch of the wheel moves.

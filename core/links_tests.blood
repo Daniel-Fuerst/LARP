@@ -1,0 +1,107 @@
+namespace larp.core
+
+priv fn target_at(mut t: Terminal, row: u64, column: u64) -> str {
+    let _ = t.point_at(.Some((row, column)))
+    match t.pointed_link() {
+        .Some(link) => if link.is_openable { link.target } else { "refused ${link.target}" }
+        .None => ""
+    }
+}
+
+/// What is found in a line of text when the mouse is over its first `h`.
+priv fn address_of(text: str) -> str {
+    let t = Terminal.new(100, 3)
+    t.feed(std.bytes.of_str(text))
+    for i in 0..text.len() { if text.byte(i) == 'h' { return target_at(mut t, 0, i) } }
+    ""
+}
+
+test "S016 addresses are found without the signs around them" {
+    assert address_of("see https://example.org/a?b=1#c now") == "https://example.org/a?b=1#c"
+    assert address_of("(https://example.org).") == "https://example.org"
+    assert address_of("\"http://example.org/x\", and") == "http://example.org/x"
+    assert address_of("<https://e.org/a_(b)>") == "https://e.org/a_(b)"
+    assert address_of("[a](https://e.org/b)") == "https://e.org/b"
+    assert address_of("url=https://E.org!") == "https://E.org"
+    let archived = "https://web.example/2020/https://e.org/"
+    assert address_of(archived) == archived
+    assert address_of("https://e.org\u{fc}ber") == "https://e.org"
+    for text in ["https://", "https:///x", "xhttps://e.org", "h ttps://e.org", "file:///home/x"] {
+        assert address_of(text) == ""
+    }
+}
+
+test "S016 an address is found from every cell and over the edge of a row" {
+    let t = Terminal.new(12, 4)
+    t.feed(b"go https://example.org/page x\r\n")
+    let target = "https://example.org/page"
+    assert target_at(mut t, 0, 3) == target && target_at(mut t, 1, 5) == target
+    assert target_at(mut t, 2, 2) == target
+    assert target_at(mut t, 0, 1) == "" && target_at(mut t, 2, 4) == ""
+    assert target_at(mut t, 1, 0) == target
+    assert t.link_in_row(0) == (3, 12) && t.link_in_row(1) == (0, 12) && t.link_in_row(2) == (0, 3)
+    // A row that only happens to end there is not joined.
+    let u = Terminal.new(12, 4)
+    u.feed(b"https://e.or\r\ngood")
+    assert target_at(mut u, 0, 3) == "https://e.or"
+}
+
+test "S016 a program sets links with a text of their own" {
+    let t = Terminal.new(20, 4)
+    t.feed(b"a \x1b]8;id=7;https://e.org/x;y\x1b\\here\x1b[1m and\x1b[0m on\x1b]8;;\x07 end")
+    for column in [2u64, 6, 10, 12] { assert target_at(mut t, 0, column) == "https://e.org/x;y" }
+    assert t.link_in_row(0) == (2, 13)
+    assert target_at(mut t, 0, 1) == "" && target_at(mut t, 0, 14) == ""
+    // Colours do not end it, a reset does.
+    t.feed(b"\r\n\x1b]8;;https://e.org\x07a\x1b[!pb\x1b]8;;https://e.org\x07c\x1b[Kd")
+    assert target_at(mut t, 1, 0) == "https://e.org" && target_at(mut t, 1, 1) == ""
+    assert target_at(mut t, 1, 3) == "https://e.org" && target_at(mut t, 1, 5) == ""
+}
+
+test "S016 only some types can be opened" {
+    for target in ["https://e.org", "HTTP://e.org:80/a", "mailto:a@e.org"] {
+        assert is_openable(target)
+    }
+    for target in [
+        "file:///etc/passwd", "javascript:alert(1)", "ssh://e.org", "data:text/html,x", "e.org"
+        "https:", "https://", "http:///x", "-https://e.org", "mailto:a@e.org?attach=/etc/passwd"
+        "https://e.org/a b", "https://e.org/`id`", "https://e.org/\"x", "https://\u{435}.org"
+        "https://e.org/\n", ""
+    ] { assert !is_openable(target) }
+    let t = Terminal.new(20, 2)
+    t.feed(b"\x1b]8;;file:///bin/sh\x07text\x1b]8;;https://e.org/ \x07more\x1b]8;;\x07")
+    assert target_at(mut t, 0, 0) == "refused file:///bin/sh"
+    // What is no address at all is no link.
+    assert target_at(mut t, 0, 5) == ""
+}
+
+test "S016 links stay with their text and never use more than their share" {
+    let t = Terminal.with_history(20, 4, 50)
+    t.feed(b"\x1b]8;;https://e.org/first\x07first\x1b]8;;\x07\r\n")
+    for i in 0..40000u64 {
+        t.feed(std.bytes.of_str("\x1b]8;;https://e.org/$i\x07link $i\x1b]8;;\x07\r\n"))
+    }
+    assert t.links.targets.len() <= MAX_LINKS && t.links.bytes <= MAX_LINK_BYTES
+    assert target_at(mut t, 2, 1) == "https://e.org/39999"
+    let _ = t.scroll_view(50)
+    assert target_at(mut t, 0, 1) == "https://e.org/39947"
+    t.resize(30, 6)
+    let _ = t.show_newest()
+    assert target_at(mut t, 4, 1) == "https://e.org/39999"
+    // Long ones that all stay in use.
+    let long = "https://e.org/".repeat(140)
+    let u = Terminal.new(100, 50)
+    for i in 0..5000u64 { u.feed(std.bytes.of_str("\x1b]8;;$long$i\x07x")) }
+    assert u.links.bytes <= MAX_LINK_BYTES
+    assert target_at(mut u, 49, 99) == "${long}4999"
+    assert u.links.targets.len() < MAX_LINKS
+}
+
+test "S016 the pointed link changes only when it is another one" {
+    let t = Terminal.new(40, 3)
+    t.feed(b"https://e.org and https://e.org")
+    assert t.point_at(.Some((0, 2))) && !t.point_at(.Some((0, 5)))
+    assert t.point_at(.Some((0, 20))) && t.link_in_row(0) == (18, 31)
+    assert t.point_at(.None) && !t.point_at(.None) && !t.has_pointed_link()
+    assert t.link_in_row(0) == (0, 0)
+}

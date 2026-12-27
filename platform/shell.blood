@@ -51,7 +51,8 @@ pub fn start_command(command: [str], size: Size) -> Shell
     let terminal = try { open_terminal(size)? } catch {
         e => fail StartError { message: "cannot open a terminal: ${e.message()}" }
     }
-    let process = try { spawn(command, terminal)? } catch {
+    let extra = ["TERM=xterm-256color", "COLORTERM=truecolor"]
+    let process = try { spawn_on(terminal, command, extra)? } catch {
         e => {
             let _ = System.close(terminal)
             fail StartError { message: "cannot start ${command[0]}: ${e.message()}" }
@@ -85,11 +86,17 @@ priv fn set_size(terminal: i32, size: Size) needs { Native } {
 
 priv fn to_short(n: u64) -> u16 { std.num.min(n, 65535).to_u16() }
 
-/// None of our code runs between fork and exec: `posix_spawnp` does everything the program needs.
-priv fn spawn(command: [str], terminal: i32) -> i32
+priv fn spawn_on(terminal: i32, command: [str], extra: [str]) -> i32
     needs { Native, std.sys.Env } fails { std.os.Errno } {
     let name: [u8; 64] = [0; 64]
     check(System.ptsname_r(terminal, mut name))?
+    spawn(command, name[0..length_of(name)], extra)?
+}
+
+/// None of our code runs between fork and exec: `posix_spawnp` does everything the program needs.
+/// The program reads from `device` and writes to it. `extra` are more variables.
+priv fn spawn(command: [str], device: [u8], extra: [str]) -> i32
+    needs { Native, std.sys.Env } fails { std.os.Errno } {
     let actions = CSpawnActions { words: [0; 10] }
     let attributes = CSpawnAttributes { words: [0; 42] }
     let signals = CSignalSet { words: [0; 16] }
@@ -98,7 +105,7 @@ priv fn spawn(command: [str], terminal: i32) -> i32
         check(System.actions_init(mut actions))?
         defer { let _ = System.actions_destroy(mut actions) }
         // The new session has no terminal yet. Opening one makes it the controlling terminal.
-        let path = c_text(name[0..length_of(name)])?
+        let path = c_text(device)?
         check(System.actions_open(mut actions, 0, path, O_RDWR, 0))?
         check(System.actions_duplicate(mut actions, 0, 1))?
         check(System.actions_duplicate(mut actions, 0, 2))?
@@ -123,9 +130,7 @@ priv fn spawn(command: [str], terminal: i32) -> i32
             line.push_bytes(entry.value)
             environment.push(c_text(line)?.as_ptr())
         }
-        for line in ["TERM=xterm-256color", "COLORTERM=truecolor"] {
-            environment.push(c_text(line)?.as_ptr())
-        }
+        for line in extra { environment.push(c_text(line)?.as_ptr()) }
         environment.push(0)
         let program = c_text(command[0])?
         check(System.posix_spawnp(
@@ -135,9 +140,13 @@ priv fn spawn(command: [str], terminal: i32) -> i32
     process.value
 }
 
-/// Variables that describe the terminal LARP was started from, not the one it offers.
+/// Variables that describe the terminal LARP was started from, not the one it offers, and the
+/// permission to come to the front, which was only for LARP itself.
 priv fn is_replaced(name: [u8]) -> bool {
-    for other in ["TERM", "COLORTERM", "COLUMNS", "LINES", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"] {
+    for other in [
+        "TERM", "COLORTERM", "COLUMNS", "LINES", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"
+        "XDG_ACTIVATION_TOKEN"
+    ] {
         if name == std.bytes.of_str(other) { return true }
     }
     false

@@ -7,7 +7,9 @@ priv fn run_command(mut t: Terminal) {
     let at: u64 = 0
     let .Some(kind) = number_field(t.parser.text.view_of(), mut at) else { return }
     match kind {
+        0 | 2 => title_command(mut t, at)
         4 => palette_command(mut t, at)
+        8 => link_command(mut t, at)
         // Several values set the colours that follow one another.
         10 | 11 | 12 => for i in COLOUR_TEXT + kind - 10..COLOUR_CURSOR + 1 {
             if at >= t.parser.text.len() { break }

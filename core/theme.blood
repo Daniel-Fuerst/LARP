@@ -22,7 +22,6 @@ pub struct Theme {
     pub indicator: u32
     pub indicator_width: u64
     pub indicator_length: u64
-    /// Messages of LARP at the lower edge of the window.
     /// Thickness of lines in logical pixels, places in percent of the height of the letters.
     pub underline_thickness: u64
     pub underline_position: u64
@@ -35,6 +34,18 @@ pub struct Theme {
     /// The frame in place of a character that no font has.
     pub placeholder_thickness: u64
     pub placeholder_margin: u64
+    /// The link under the mouse while Ctrl is held.
+    pub link: u32
+    pub link_underline: Underline
+    /// Where that link leads to, in a corner of the window.
+    pub target: u32
+    pub target_text: u32
+    /// The flash for the bell: its colour, how much of it covers the window in percent, and how long
+    /// it lasts in milliseconds.
+    pub bell: u32
+    pub bell_strength: u64
+    pub bell_duration: u64
+    /// Messages of LARP at the lower edge of the window.
     pub notice: u32
     pub notice_text: u32
     /// The question before several lines are pasted.
@@ -50,6 +61,9 @@ priv const ANSI_NAMES: [str; 16] = [
     "bright_magenta", "bright_cyan", "bright_white"
 ]
 
+priv const UNDERLINE_NAMES: [str; 6] = ["none", "single", "double", "curly", "dotted", "dashed"]
+priv const UNDERLINES: [Underline; 6] = [.None, .Single, .Double, .Curly, .Dotted, .Dashed]
+
 /// The built-in theme `larp-dark`. Other themes only name what is different.
 pub fn dark_theme() -> Theme {
     Theme {
@@ -63,6 +77,8 @@ pub fn dark_theme() -> Theme {
         underline_thickness: 1, underline_position: 14, strike_thickness: 1, strike_position: 32
         dim_strength: 60, frame_thickness: 1, frame_heavy: 3
         placeholder_thickness: 1, placeholder_margin: 1
+        link: 0x93bcff, link_underline: .Single, target: 0x2c3444, target_text: 0xe6e9f0
+        bell: 0xd5d9e3, bell_strength: 20, bell_duration: 120
         indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
         notice_text: 0xf6e7bd, question: 0x57272c, question_text: 0xfbd9dc, padding: 8
     }
@@ -77,6 +93,7 @@ pub fn light_theme() -> Theme {
             0x6b7280, 0xd94862, 0x4c9a3b, 0xb07908, 0x3b7de6, 0x9d5ad9, 0x1f9297, 0xe4e7ec
         ]
         cursor: 0x2563c9, cursor_text: 0xfafbfc, selection: 0xcfe0fb, selection_text: 0x2b303b
+        link: 0x2563c9, target: 0xdfe5ef, target_text: 0x2b303b, bell: 0x2b303b
         indicator: 0x9aa3b5, notice: 0xfbe6a9, notice_text: 0x3b2f0b
         question: 0xf9d3d6, question_text: 0x4a1218, ..dark_theme()
     }
@@ -140,6 +157,13 @@ priv fn theme_from(mut r: ValueReader) -> Theme {
         placeholder_margin: read_whole(
             mut r, "placeholder.margin", d.placeholder_margin, 0, 20
         )
+        link: read_colour(mut r, "link.color", d.link)
+        link_underline: UNDERLINES[read_choice(mut r, "link.underline", 1, UNDERLINE_NAMES)]
+        target: read_colour(mut r, "link.target_background", d.target)
+        target_text: read_colour(mut r, "link.target_text", d.target_text)
+        bell: read_colour(mut r, "bell.color", d.bell)
+        bell_strength: read_whole(mut r, "bell.strength", d.bell_strength, 0, 100)
+        bell_duration: read_whole(mut r, "bell.duration", d.bell_duration, 20, 1000)
         notice: read_colour(mut r, "notice.background", d.notice)
         notice_text: read_colour(mut r, "notice.text", d.notice_text)
         question: read_colour(mut r, "question.background", d.question)
