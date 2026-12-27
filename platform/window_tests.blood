@@ -1,5 +1,38 @@
 namespace larp.platform
 
+priv fn open_test_window(c: Compositor) -> Window
+    needs { Native, Wayland, std.sys.Env } fails { WindowError } {
+    let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+    provide { std.sys.Env.Overlay(move patch) } { open_window("test")? }
+}
+
+/// Waits for the next event, at most two seconds.
+priv fn await_event(mut w: Window) -> Option<WindowEvent> needs { Native, Wayland } {
+    let deadline = std.perf.now_ns() + 2000000000
+    while std.perf.now_ns() < deadline {
+        if w.next_event() is .Some(event) { return .Some(event) }
+        wait_a_bit(mut w)
+    }
+    .None
+}
+
+priv fn wait_a_bit(mut w: Window) needs { Native, Wayland } {
+    if !w.prepare_wait() { return }
+    let files = [CPoll { file: w.file(), events: POLLIN, results: 0 }]
+    w.finish_wait(System.poll(mut files, 1, 20) > 0)
+}
+
+/// Waits until the next frame can be shown, at most two seconds.
+priv fn await_frame(mut w: Window) -> bool needs { Native, Wayland } {
+    let deadline = std.perf.now_ns() + 2000000000
+    while std.perf.now_ns() < deadline {
+        while w.next_event().is_some() {}
+        if w.can_show() { return true }
+        wait_a_bit(mut w)
+    }
+    false
+}
+
 test "S003 a window opens, shows frames and is told when the next one makes sense" {
     provide { System, Wayland, std.Unsafe, std.sys.Host } {
         let c = start_compositor()?
@@ -67,12 +100,26 @@ test "S003 a buffer catches up with everything it missed" {
 }
 
 test "S003 without Wayland there is a message that says so" {
-    provide { System, Wayland, std.Unsafe } {
+    provide { System, Wayland, std.Unsafe, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("WAYLAND_DISPLAY", "/no/such/socket")
         let message = try {
-            let w = open_window_at(0, "test")?
+            let w = open_window("test")?
             w.close()
             "opened"
         } catch { WindowError { message } => message }
         assert message.contains("Wayland")
+    }
+}
+
+test "S003 the button that closes the window is passed on" {
+    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let w = open_test_window(c)?
+        assert await_event(mut w) is .Some(.Resized)
+        // As the compositor sends it: three words, the object and event 1, without arguments.
+        for word in [3u64, w.toplevel, 1] { w.words.push(word) }
+        assert w.next_event() is .Some(.CloseRequested)
+        w.close()
+        stop_compositor(move c)?
     }
 }

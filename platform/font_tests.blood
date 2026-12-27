@@ -1,0 +1,51 @@
+namespace larp.platform
+
+priv fn share_covered(mask: [u8]) -> u64 {
+    let sum: u64 = 0
+    for value in mask { sum = sum + value.to_u64() }
+    sum * 100 / (mask.len() * 255)
+}
+
+test "S003 a font of the system is found and draws letters" {
+    provide { System, FontLibrary, std.Unsafe } {
+        let file = find_font("monospace")?
+        assert file.path.starts_with("/")
+        let font = open_font(file, 16.0)?
+        let cell = font.cell()
+        assert cell.width >= 7 && cell.width <= 12
+        assert cell.height >= 16 && cell.height <= 28
+        assert cell.baseline > cell.height / 2 && cell.baseline < cell.height
+        assert font.has(0x4d)
+        let mask = Vec.filled<u8>(cell.width * cell.height, 7)
+        font.draw(0x4d, 1, mut mask)
+        assert share_covered(mask) > 10 && share_covered(mask) < 60
+        // Nothing below the line the letter stands on, and nothing left over from before.
+        assert share_covered(mask[cell.baseline * cell.width..mask.len()]) == 0
+        font.draw(0x20, 1, mut mask)
+        assert share_covered(mask) == 0
+        font.close()
+    }
+}
+
+test "S003 a font size with a fraction gives cells of whole pixels" {
+    provide { System, FontLibrary, std.Unsafe } {
+        let file = find_font("monospace")?
+        let small = open_font(file, 16.0)?
+        let height = small.cell().height
+        small.close()
+        let large = open_font(file, 18.7)?
+        assert large.cell().height > height
+        large.close()
+    }
+}
+
+test "S003 a font file that cannot be read gives a clear error" {
+    provide { System, FontLibrary, std.Unsafe } {
+        let message = try {
+            let font = open_font(FontFile { path: "/no/font.ttf", index: 0 }, 16.0)?
+            font.close()
+            "opened"
+        } catch { FontError { message } => message }
+        assert message == "cannot read the font file /no/font.ttf"
+    }
+}

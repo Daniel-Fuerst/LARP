@@ -90,12 +90,20 @@ pub extern service System {
     fn copy_pixels(to: u64, @ptr from: [u32], size: u64) -> u64 = "memcpy"
     fn copy_memory(to: u64, from: u64, size: u64) -> u64 = "memcpy"
 
+    fn getpid() -> i32 = "getpid"
+    fn mkdir(path: std.ffi.CStr, mode: u32) -> i32 = "mkdir"
     fn getuid() -> u32 = "getuid"
     fn getpwuid(number: u32) -> Option<std.ffi.Ptr<CUser>> = "getpwuid"
 }
 
 /// What the functions of this package need. `std.Unsafe` is for reading what C points to.
 pub bundle Native = { System, std.Unsafe }
+
+/// All C libraries, for `main`. `std.Unsafe` cannot be opened through a bundle, so `main` names it.
+pub bundle Libraries = { System, Wayland, FontLibrary }
+
+/// Everything a whole terminal needs.
+pub bundle Desktop = { Libraries, std.Unsafe, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 /// Copies text that belongs to C. Empty if there is none, or if it is not UTF-8.
 priv fn text_at(address: u64) -> str needs { std.Unsafe } {

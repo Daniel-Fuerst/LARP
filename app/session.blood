@@ -1,0 +1,210 @@
+// One open terminal: the program, the window and what is between them. This is the event loop.
+namespace larp.app
+
+/// Bytes of output read before the window gets its turn again. Small enough that closing the window
+/// or pressing a key never waits, whatever a program prints.
+priv const PORTION: u64 = 65536
+
+priv linear struct Session {
+    shell: larp.platform.Shell
+    window: larp.platform.Window
+    waiter: larp.platform.Waiter
+    font: larp.platform.Font
+    font_file: larp.platform.FontFile
+    /// The scale the font was opened for.
+    scale: u64
+    settings: larp.core.Settings
+    /// The theme's value in logical pixels.
+    padding: u64
+    terminal: larp.core.Terminal
+    painter: larp.render.Painter
+    /// Buffers that every turn uses again: output, one image, changed lines.
+    output: Vec<u8>
+    mask: Vec<u8>
+    bands: Vec<larp.platform.Band>
+    /// Frames shown so far.
+    frames: u64
+}
+
+/// Why no terminal could be opened, for the user.
+@derive(Show)
+priv struct Problem { message: str }
+
+/// Opens a terminal and stays until the window or the program ends. Gives the exit status.
+priv fn run_session(
+    program: [str], move settings: larp.core.Settings, move theme: larp.core.Theme
+) -> u8 needs { larp.platform.Desktop } {
+    try {
+        let session = open_session(program, move settings, move theme)?
+        let status = run_loop(mut session)
+        close_session(move session)
+        status
+    } catch {
+        Problem { message } => {
+            larp.platform.print_error(message)
+            1
+        }
+    }
+}
+
+priv fn open_session(
+    program: [str], move settings: larp.core.Settings, move theme: larp.core.Theme
+) -> Session needs { larp.platform.Desktop } fails { Problem } {
+    // The program comes first, so that it starts while the window is being set up. It learns the
+    // right size as soon as the window has one.
+    let guess = larp.platform.Size {
+        columns: settings.columns, rows: settings.rows, width: 0, height: 0
+    }
+    let shell = try { larp.platform.start_command(program, guess)? } catch {
+        larp.platform.StartError { message } => fail Problem { message }
+    }
+    errdefer larp.platform.Shell.close(move shell)
+    let window = try { larp.platform.open_window("LARP")? } catch {
+        larp.platform.WindowError { message } => fail Problem { message }
+    }
+    errdefer larp.platform.Window.close(move window)
+    let waiter = try { larp.platform.new_waiter(window, shell)? } catch {
+        larp.platform.WindowError { message } => fail Problem { message }
+    }
+    errdefer larp.platform.Waiter.close(move waiter)
+    let font_file = try { larp.platform.font_file(settings.font_family)? } catch {
+        larp.platform.FontError { message } => fail Problem { message }
+    }
+    // The compositor decides about scale and size, so nothing can be laid out before it answers.
+    if !await_first_size(mut window, waiter) {
+        fail Problem { message: "the Wayland compositor closed the connection" }
+    }
+    let scale = window.scale()
+    let font = try {
+        larp.platform.open_font(font_file, font_pixels(settings.font_size, scale))?
+    } catch { larp.platform.FontError { message } => fail Problem { message } }
+    let padding = theme.padding
+    let layout = lay_out(mut window, font.cell(), settings, padding)
+    let terminal = larp.core.Terminal.new(layout.columns(), layout.rows())
+    let painter = larp.render.Painter.new(layout, move theme)
+    shell.resize(size_of(layout))
+    Session {
+        shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
+        output: Vec.filled<u8>(PORTION, 0), mask: [], bands: [], frames: 0
+    }
+}
+
+priv fn close_session(move s: Session) needs { larp.platform.Desktop } {
+    let Session { shell, window, waiter, font, .. } = move s
+    waiter.close()
+    font.close()
+    window.close()
+    shell.close()
+}
+
+/// False if the connection was lost.
+priv fn await_first_size(mut window: larp.platform.Window, waiter: larp.platform.Waiter) -> bool
+    needs { larp.platform.Desktop } {
+    loop {
+        match window.next_event() {
+            .Some(.Lost) => return false
+            .Some(_) => {}
+            .None => {
+                if window.can_show() { return true }
+                if window.prepare_wait() { window.finish_wait(waiter.wait(-1).window) }
+            }
+        }
+    }
+}
+
+/// A point is 1/72 inch, and an inch has 96 logical pixels.
+priv fn font_pixels(points: f64, scale: u64) -> f64 {
+    points * 96.0 / 72.0 * scale.to_f64() / larp.platform.SCALE_ONE.to_f64()
+}
+
+priv fn lay_out(
+    mut window: larp.platform.Window, cell: larp.platform.CellSize
+    settings: larp.core.Settings, padding: u64
+) -> larp.render.Layout {
+    let margin = padding * window.scale() / larp.platform.SCALE_ONE
+    window.set_natural_size(
+        settings.columns * cell.width + margin * 2, settings.rows * cell.height + margin * 2
+    )
+    let (width, height) = window.size()
+    larp.render.Layout {
+        width, height, cell_width: cell.width, cell_height: cell.height, padding: margin
+    }
+}
+
+priv fn size_of(l: larp.render.Layout) -> larp.platform.Size {
+    larp.platform.Size {
+        columns: l.columns(), rows: l.rows(), width: l.columns() * l.cell_width
+        height: l.rows() * l.cell_height
+    }
+}
+
+// The loop
+
+priv fn run_loop(mut s: Session) -> u8 needs { larp.platform.Desktop } {
+    loop { if take_turn(mut s, -1) is .Some(status) { return status } }
+}
+
+/// One turn: events of the window, a portion of output, a frame if one is due, then waiting, at most
+/// `longest_wait` milliseconds. Nothing else in LARP waits. Gives the exit status at the end.
+priv fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
+    needs { larp.platform.Desktop } {
+    while s.window.next_event() is .Some(event) {
+        match event {
+            .CloseRequested | .Lost => return .Some(0)
+            .Resized => adapt_to_window(mut s)
+        }
+    }
+    let has_more = read_output(mut s)
+    if s.window.can_show() { show_frame(mut s) }
+    let is_waiting = s.window.prepare_wait()
+    let ready = s.waiter.wait(if has_more || !is_waiting { 0 } else { longest_wait })
+    if is_waiting { s.window.finish_wait(ready.window) }
+    if ready.ended { .Some(s.shell.exit_status() ?? 0) } else { .None }
+}
+
+/// Reads one portion. True if there may be more.
+priv fn read_output(mut s: Session) -> bool needs { larp.platform.Desktop } {
+    match s.shell.read(mut s.output) {
+        .Bytes(n) => {
+            s.terminal.feed(s.output[0..n])
+            true
+        }
+        .Nothing | .Ended => false
+    }
+}
+
+/// The window has another size or scale. The text keeps its columns and rows until S006.
+priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
+    if s.window.scale() != s.scale {
+        s.scale = s.window.scale()
+        let pixels = font_pixels(s.settings.font_size, s.scale)
+        let opened = try larp.platform.open_font(s.font_file, pixels)
+        if move opened is .Ok(font) {
+            let old = std.mem.replace(mut s.font, move font)
+            old.close()
+        }
+    }
+    s.painter.set_layout(lay_out(mut s.window, s.font.cell(), s.settings, s.padding))
+}
+
+priv fn show_frame(mut s: Session) needs { larp.platform.Desktop } {
+    let missing = s.painter.find_missing(s.terminal).to_vec()
+    for glyph in missing { supply_glyph(mut s, glyph) }
+    if !s.painter.draw(s.terminal) { return }
+    s.terminal.clear_changes()
+    s.bands.clear()
+    for lines in s.painter.changed() {
+        s.bands.push(larp.platform.Band { from: lines.from, to: lines.to })
+    }
+    s.window.show(s.painter.pixels(), s.bands)
+    s.frames = s.frames + 1
+}
+
+priv fn supply_glyph(mut s: Session, glyph: larp.render.Missing)
+    needs { larp.platform.Desktop } {
+    let cell = s.font.cell()
+    let size = glyph.cells * cell.width * cell.height
+    if size > s.mask.len() { s.mask.resize_u8(size, 0) }
+    s.font.draw(glyph.key, glyph.cells, mut s.mask.items.slice_mut(0, size))
+    s.painter.add_glyph(glyph, s.mask)
+}

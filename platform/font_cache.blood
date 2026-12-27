@@ -1,0 +1,73 @@
+// Remembers which file fontconfig chose, because asking again takes a third of the time LARP has to
+// start.
+namespace larp.platform
+
+/// The file for a font name, from the cache if nothing changed since.
+pub fn font_file(family: str) -> FontFile
+    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } fails { FontError } {
+    let path = cache_path("font")
+    let key = cache_key(family)
+    if remembered_file(path, key) is .Some(file) { return file }
+    let file = find_font(family)?
+    let _ = remember_file(path, key, file)
+    file
+}
+
+/// `$XDG_CACHE_HOME/larp/NAME`. Empty if there is no home either.
+priv fn cache_path(name: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CACHE_HOME") is .Some(folder) { return "$folder/larp/$name" }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) { return "$home/.cache/larp/$name" }
+    ""
+}
+
+/// Changes when the answer of fontconfig may change: with the name, its settings, and the folders
+/// that fonts are installed in.
+priv fn cache_key(family: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let settings = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "$home/.config"
+    let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "$home/.local/share"
+    let language = std.sys.Env.var("LANG") ?? ""
+    // A name with a line break would look like another entry.
+    let key = "${family.replace("\n", " ")} $language"
+    let places = [
+        "/etc/fonts/fonts.conf", "/etc/fonts/conf.d", "$settings/fontconfig"
+        "$settings/fontconfig/fonts.conf", "/usr/share/fonts", "/usr/local/share/fonts"
+        "$data/fonts"
+    ]
+    for place in places { key.push(" ${changed_at(place)}") }
+    key
+}
+
+/// When a file or folder last changed. Negative if it does not exist.
+priv fn changed_at(path: str) -> i64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => -1 }
+}
+
+/// The cache has four lines: key, time of the font file, number in the file, path.
+priv fn remembered_file(path: str, key: str) -> Option<FontFile> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    let lines = text.lines()
+    if lines.len() != 4 || lines[0] != key { return .None }
+    let index = try { std.num.parse_u64(lines[2])? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    let time = changed_at(lines[3])
+    if time < 0 || "$time" != lines[1] { return .None }
+    .Some(FontFile { path: lines[3].clone(), index })
+}
+
+/// False if the cache cannot be written. That only costs time at the next start.
+priv fn remember_file(path: str, key: str, file: FontFile) -> bool needs { std.sys.Fs } {
+    if path.is_empty() || file.path.contains("\n") { return false }
+    let text = "$key\n${changed_at(file.path)}\n${file.index}\n${file.path}\n"
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        std.sys.Fs.write_atomic(path, text)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}

@@ -1,6 +1,6 @@
 # S003: A window shows the shell's screen
 
-- **Status:** Confirmed · **Order:** 4 · **Depends on:** S001, S002
+- **Status:** In review · **Order:** 4 · **Depends on:** S001, S002
 
 ## Story
 
@@ -45,5 +45,13 @@ As a user, I want a window with readable text, so that I can see what my shell p
 ## Tests
 
 - Image tests in `render` with a small test font from the repository.
-- Platform tests against a headless compositor. Which one is decided here.
+- Platform tests against a headless compositor: KWin with `--virtual`, because it is the compositor the
+  owner uses and needs no installation. Decided with the owner on 2026-12-27.
 - Benchmarks: one row, full screen, scrolling by one line.
+
+## Notes
+
+- Full repaints are fast enough that scrolling does not move pixels, see `docs/benchmarks.md`.
+- The font is `monospace` at 11 points until S008 adds settings.
+- Characters missing in the font show the font's own sign for that until S014.
+- Bold, inverse and the other attributes are drawn with S013.

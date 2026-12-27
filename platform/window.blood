@@ -63,12 +63,15 @@ priv struct Globals {
 
 /// Connects to the compositor of this session and asks for a window. It appears with the first
 /// `show`.
-pub fn open_window(title: str) -> Window needs { Native, Wayland } fails { WindowError } {
-    open_window_at(Wayland.wl_display_connect(0), title)?
-}
-
-priv fn open_window_at(display: u64, title: str) -> Window
-    needs { Native, Wayland } fails { WindowError } {
+pub fn open_window(title: str) -> Window
+    needs { Native, Wayland, std.sys.Env } fails { WindowError } {
+    let display: u64 = 0
+    provide { std.mem.Arena } {
+        // Without a name, the library looks for a connection it inherited or the usual name.
+        let name = std.sys.Env.var("WAYLAND_DISPLAY") ?? ""
+        let text = std.ffi.CStr.from_str(name) ?? c""
+        display = Wayland.wl_display_connect(if name.is_empty() { 0 } else { text.as_ptr() })
+    }
     if display == 0 {
         fail WindowError { message: "no Wayland display. LARP needs a Wayland session" }
     }

@@ -1,14 +1,25 @@
-// A compositor without a display, only for tests: KWin, chosen in S003. Each test gets its own, cut
-// off from the desktop of whoever runs the tests.
+// A compositor without a display, only for tests and measurements: KWin, chosen in S003. Each one is
+// cut off from the desktop of whoever runs it. LARP itself never uses this file.
 namespace larp.platform
 
 /// Not linear, so that a test may stop at any failure. KWin then ends with the test, because its
 /// terminal closes.
-priv struct Compositor { terminal: i32, process: i32, watcher: i32, folder: str, socket: str }
+pub struct Compositor {
+    priv terminal: i32
+    priv process: i32
+    priv watcher: i32
+    priv folder: str
+    /// What `WAYLAND_DISPLAY` has to be for a program to appear here.
+    pub socket: str
+}
 
-priv fn start_compositor() -> Compositor
-    needs { Native, std.sys.Env, std.sys.Fs } fails { StartError, std.sys.IoError } {
-    let folder = std.r#test.TempDir.with_prefix("larp-test-")?.keep()
+pub fn start_compositor() -> Compositor
+    needs { Native, std.sys.Env, std.sys.Fs } fails { StartError } {
+    let folder = "/tmp/larp-test-${System.getpid()}-${std.perf.now_ns()}"
+    // Wayland wants a folder that nobody else can open.
+    provide { std.mem.Arena } {
+        let _ = System.mkdir(std.ffi.CStr.from_str(folder) ?? c"", 0o700)
+    }
     let path = folder.clone()
     let command = [
         "env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR=$path"
@@ -33,7 +44,7 @@ priv fn start_compositor() -> Compositor
 }
 
 /// Changes the scale of the display, as the desktop's settings do.
-priv fn change_scale(c: Compositor, scale: str) -> bool needs { Native, std.sys.Env } {
+pub fn change_scale(c: Compositor, scale: str) -> bool needs { Native, std.sys.Env } {
     let path = c.folder.clone()
     let command = [
         "env", "XDG_RUNTIME_DIR=$path", "XDG_CONFIG_HOME=$path", "WAYLAND_DISPLAY=larp"
@@ -49,43 +60,9 @@ priv fn change_scale(c: Compositor, scale: str) -> bool needs { Native, std.sys.
     } catch { StartError { .. } => false }
 }
 
-priv fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { std.sys.IoError } {
+pub fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { std.sys.IoError } {
     let Compositor { terminal, process, watcher, folder, .. } = move c
     let shell = Shell { terminal, process, watcher }
     shell.close()
     std.sys.Fs.remove_tree(folder)?
-}
-
-priv fn open_test_window(c: Compositor) -> Window needs { Native, Wayland } fails { WindowError } {
-    provide { std.mem.Arena } {
-        let path = std.ffi.CStr.from_str(c.socket) ?? c""
-        open_window_at(Wayland.wl_display_connect(path.as_ptr()), "test")?
-    }
-}
-
-/// Waits for the next event, at most two seconds.
-priv fn await_event(mut w: Window) -> Option<WindowEvent> needs { Native, Wayland } {
-    let deadline = std.perf.now_ns() + 2000000000
-    while std.perf.now_ns() < deadline {
-        if w.next_event() is .Some(event) { return .Some(event) }
-        wait_a_bit(mut w)
-    }
-    .None
-}
-
-priv fn wait_a_bit(mut w: Window) needs { Native, Wayland } {
-    if !w.prepare_wait() { return }
-    let files = [CPoll { file: w.file(), events: POLLIN, results: 0 }]
-    w.finish_wait(System.poll(mut files, 1, 20) > 0)
-}
-
-/// Waits until the next frame can be shown, at most two seconds.
-priv fn await_frame(mut w: Window) -> bool needs { Native, Wayland } {
-    let deadline = std.perf.now_ns() + 2000000000
-    while std.perf.now_ns() < deadline {
-        while w.next_event().is_some() {}
-        if w.can_show() { return true }
-        wait_a_bit(mut w)
-    }
-    false
 }

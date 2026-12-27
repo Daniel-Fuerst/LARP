@@ -11,7 +11,7 @@ daily work.
 | 1 | [S000](000-skeleton.md) | Project skeleton, tests and benchmarks | – | M | Done |
 | 2 | [S001](001-output-to-screen.md) | Program output becomes a correct screen | S000 | L | Done |
 | 3 | [S002](002-run-a-shell.md) | A shell runs on our own pseudo-terminal | S000 | M | In review |
-| 4 | [S003](003-window.md) | A window shows the shell's screen | S001, S002 | L | Confirmed |
+| 4 | [S003](003-window.md) | A window shows the shell's screen | S001, S002 | L | In review |
 | 5 | [S004](004-keyboard.md) | Typing reaches the shell | S003 | M | Confirmed |
 | 6 | [S005](005-speed-budgets.md) | Startup and typing speed are checked automatically | S004 | M | Confirmed |
 | 7 | [S006](006-resize.md) | Resizing the window reflows the text | S004 | M | Confirmed |

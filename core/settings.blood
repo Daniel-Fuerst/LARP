@@ -1,0 +1,16 @@
+// What the user can choose about how LARP behaves. S008 reads it from a file.
+namespace larp.core
+
+pub struct Settings {
+    /// Any name fontconfig understands.
+    pub font_family: str
+    /// In points, as in other programs.
+    pub font_size: f64
+    /// The size of a new window.
+    pub columns: u64
+    pub rows: u64
+}
+
+pub fn default_settings() -> Settings {
+    Settings { font_family: "monospace", font_size: 11.0, columns: 100, rows: 30 }
+}

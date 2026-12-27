@@ -1,0 +1,73 @@
+namespace larp.app
+
+/// Opens a session on a compositor that only this test uses.
+priv fn open_test_session(c: larp.platform.Compositor, program: [str]) -> Session
+    needs { larp.platform.Desktop } fails { Problem } {
+    let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+    provide { std.sys.Env.Overlay(move patch) } {
+        open_session(program, larp.core.default_settings(), larp.core.dark_theme())?
+    }
+}
+
+/// Takes turns for a while. Gives the exit status if the program ended.
+priv fn run_for(mut s: Session, milliseconds: u64) -> Option<u8>
+    needs { larp.platform.Desktop } {
+    let deadline = std.perf.now_ns() + milliseconds * 1000000
+    while std.perf.now_ns() < deadline {
+        if take_turn(mut s, 10) is .Some(status) { return .Some(status) }
+    }
+    .None
+}
+
+/// The ASCII text of a row.
+priv fn row_text(t: larp.core.Terminal, row: u64) -> str {
+    let text = std.bytes.Bytes.new()
+    for column in 0..t.columns() { text.push_byte(t.cell(row, column).character().to_u8()) }
+    (text.to_str() ?? "").trim()
+}
+
+test "S003 the window shows what the program prints and learns when it ends" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "stty size; sleep 1; exit 5"])?
+        assert run_for(mut s, 200).is_none()
+        assert row_text(s.terminal, 0) == "30 100"
+        assert s.frames >= 1
+        assert run_for(mut s, 2000) is .Some(5)
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}
+
+test "S003 the window keeps updating while a program prints without pause" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["yes", "some words to fill the line"])?
+        let slowest: u64 = 0
+        let deadline = std.perf.now_ns() + 500000000
+        while std.perf.now_ns() < deadline {
+            let before = std.perf.now_ns()
+            assert take_turn(mut s, 10).is_none()
+            slowest = std.num.max(slowest, std.perf.now_ns() - before)
+        }
+        // The compositor shows 60 frames in a second.
+        assert s.frames > 10
+        // An event of the window waits for one turn at most.
+        assert slowest < 100000000
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}
+
+test "S003 an idle window draws nothing" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sleep", "10"])?
+        let _ = run_for(mut s, 300)
+        let frames = s.frames
+        let _ = run_for(mut s, 300)
+        assert s.frames == frames
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}

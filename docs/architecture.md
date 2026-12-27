@@ -8,14 +8,22 @@ One workspace with the four layers (ADR 0002) and one package that measures them
 
 | Folder | Package | Contains today | May use |
 |---|---|---|---|
-| `core/` | `larp.core` | terminal: parser, screen, sequences; version | nothing outside itself |
-| `render/` | `larp.render` | nothing yet, starts with S003 | `core` |
-| `platform/` | `larp.platform` | pseudo-terminal and shell, standard output, command line | `core`, the system |
-| `app/` | `larp.app` | `main`, options, layer check | all three, the system only through `platform` |
+| `core/` | `larp.core` | terminal: parser, screen, sequences; theme and settings; version | nothing outside itself |
+| `render/` | `larp.render` | the painter: screen to pixels | `core` |
+| `platform/` | `larp.platform` | pseudo-terminal and shell, window, fonts, waiting, standard output | `core`, the system |
+| `app/` | `larp.app` | `main`, options, the event loop, layer check | all three, the system only through `platform` |
 | `measure/` | `larp.measure` | timings that need the real system; not part of LARP | `platform` |
 
-`main` starts the shell, or the program after `-e`, and passes its output on. S003 replaces that with the
-window.
+`main` reads the command line and opens a session in `app/session.blood`.
+
+## The event loop in `app`
+
+`Session` owns everything that belongs to one open terminal. `take_turn` is one turn of the loop: events of
+the window, at most 64 KB of output, a frame if one is due, then waiting. `Waiter.wait` is the only place
+where LARP waits, and it waits without end if there is nothing to do. Tests drive the loop turn by turn.
+
+At the start the program comes first, then the window, then the font, because program and compositor work
+at the same time. The compositor decides about scale and size, so the layout has to wait for its answer.
 
 ## The terminal in `core`
 
@@ -46,7 +54,40 @@ What to know before changing it:
 - **Wide characters** are two cells, `is_wide` and `is_tail`. `split_at` keeps halves from staying behind;
   call it at both ends of a range before changing it.
 - **The cursor is not part of the changed rows.** Whoever draws it compares it with the last position.
-- **The size is fixed** until S006 adds resizing.
+- **The size is fixed** until S006 adds resizing. Until then a resized window shows the part that fits.
+
+## Drawing in `render`
+
+`Painter` keeps the last frame. Each frame takes three calls: `find_missing` lists characters without an
+image, `add_glyph` supplies each one, `draw` repaints the rows that changed and `changed` names them. So
+`render` needs no font, and tests supply their own.
+
+- **Images are as large as their cells** and hold one byte per pixel: how much the character covers.
+- **`Blend`** works out all 256 mixtures of two colours once and then looks them up, because text and
+  background are the same for a whole cell.
+- **Everything visible comes from `Theme`.** A new element needs values there and in
+  [theming.md](theming.md).
+
+## The window in `platform`
+
+| File in `platform/` | Job |
+|---|---|
+| `window.blood` | `Window`: events in, frames out |
+| `buffers.blood` | Memory shared with the compositor; copies the lines a buffer missed |
+| `wayland.blood`, `vendor/` | Calls, request numbers and tables of the protocols |
+| `events.blood` | How events get from C to Blood |
+| `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
+| `waiting.blood` | `epoll` |
+| `headless.blood` | A private KWin without a display, for tests and measurements |
+
+- **No code of LARP runs inside a callback.** The library calls one function for every event. It copies the
+  event into a queue in C memory, and `next_event` reads the queue later as ordinary data.
+- **Adding a protocol:** put the generated table into `vendor/`, list the file in `package.blood`, add the
+  interface to `vendor/addresses.c` and at the same place in `Interface`, and handle its events in
+  `handle_event`.
+- **Frames follow the compositor.** `can_show` is false until the last frame was shown, so a hidden window
+  draws nothing. After a pause it is true, so the first change is drawn at once.
+- **Pixels are those of the display.** The window has logical pixels only where Wayland wants them.
 
 ## The shell in `platform`
 
@@ -93,6 +134,8 @@ to be changed together with the one in `workspace.blood`.
 ## Tests
 
 - Tests sit next to the code in `*_tests.blood` and are not part of the program.
+- Tests of the window start their own KWin through `headless.blood`. They need `kwin_wayland` and
+  `kscreen-doctor`, but no desktop.
 - `blood test` in the root covers the workspace, `blood test` in `tools/` covers the tools. `check` runs
   both.
 - `blood test` reports success even if a function that no test reaches does not compile. Only

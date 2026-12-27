@@ -1,0 +1,148 @@
+// Finds fonts and draws their characters.
+namespace larp.platform
+
+@derive(Eq, Show)
+pub struct FontError { pub message: str }
+
+/// A font file and the number of the font in it.
+@derive(Eq, Show)
+pub struct FontFile { pub path: str, pub index: u64 }
+
+/// How much room a character of the font needs, in pixels.
+@derive(Copy, Eq, Show)
+pub struct CellSize {
+    pub width: u64
+    pub height: u64
+    /// From the top of the cell to the line the letters stand on.
+    pub baseline: u64
+}
+
+/// A font in one size.
+pub linear struct Font { priv face: u64, priv cell: CellSize }
+
+/// Asks fontconfig for the file that fits a name best. Takes 5 to 12 ms.
+pub fn find_font(family: str) -> FontFile
+    needs { Native, FontLibrary } fails { FontError } {
+    let result = CNumber { value: 0 }
+    let address = CAddress { value: 0 }
+    let index = CNumber { value: 0 }
+    let path: str = ""
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(family) ?? c"monospace"
+        let pattern = FontLibrary.FcNameParse(name)
+        if pattern == 0 { fail FontError { message: "the font name \"$family\" is not valid" } }
+        let _ = FontLibrary.FcConfigSubstitute(0, pattern, FC_MATCH_PATTERN)
+        FontLibrary.FcDefaultSubstitute(pattern)
+        let found = FontLibrary.FcFontMatch(0, pattern, mut result)
+        FontLibrary.FcPatternDestroy(pattern)
+        if found != 0 {
+            if FontLibrary.FcPatternGetString(found, c"file", 0, mut address) == 0 {
+                path = text_at(address.value)
+            }
+            let _ = FontLibrary.FcPatternGetInteger(found, c"index", 0, mut index)
+            FontLibrary.FcPatternDestroy(found)
+        }
+    }
+    if path.is_empty() { fail FontError { message: "no font found for \"$family\"" } }
+    FontFile { path, index: std.num.max(index.value, 0).to_u64() }
+}
+
+/// Opens a font file. `size` is the height of the font in pixels, which may be a fraction.
+pub fn open_font(file: FontFile, size: f64) -> Font
+    needs { Native, FontLibrary } fails { FontError } {
+    let library = CAddress { value: 0 }
+    let face = CAddress { value: 0 }
+    if FontLibrary.FT_Init_FreeType(mut library) != 0 {
+        fail FontError { message: "FreeType does not start" }
+    }
+    let result: i32 = -1
+    provide { std.mem.Arena } {
+        let path = std.ffi.CStr.from_str(file.path) ?? c""
+        result = FontLibrary.FT_New_Face(library.value, path, file.index.to_i64(), mut face)
+    }
+    if result != 0 { fail FontError { message: "cannot read the font file ${file.path}" } }
+    if FontLibrary.FT_Set_Char_Size(face.value, 0, (size * 64.0).to_i64(), 72, 72) != 0 {
+        let _ = FontLibrary.FT_Done_Face(face.value)
+        fail FontError { message: "the font ${file.path} has no size of $size pixels" }
+    }
+    Font { face: face.value, cell: measure_cell(face.value) }
+}
+
+pub fn Font.close(move f: Font) needs { FontLibrary } {
+    let Font { face, .. } = move f
+    let _ = FontLibrary.FT_Done_Face(face)
+}
+
+pub fn Font.cell(f: Font) -> CellSize { f.cell }
+
+priv fn measure_cell(face: u64) -> CellSize needs { Native, FontLibrary } {
+    let measures: std.ffi.Ptr<CSizeMeasures> =
+        std.ffi.Ptr.from_raw(face_parts(face).size + SIZE_MEASURES_AT)
+    let s = measures.read()
+    // All characters of a font for terminals are as wide as this one. Its widest measure would
+    // include symbols that are meant for two cells.
+    let zero = FontLibrary.FT_Get_Char_Index(face, 0x30)
+    let width = if FontLibrary.FT_Load_Glyph(face, zero, FT_LOAD_DEFAULT) == 0 {
+        let advance: std.ffi.Ptr<i64> =
+            std.ffi.Ptr.from_raw(face_parts(face).glyph + GLYPH_ADVANCE_AT)
+        advance.read()
+    } else { s.widest }
+    let baseline = pixels_up(s.ascender)
+    CellSize {
+        width: std.num.max((std.num.max(width, 0) + 32) / 64, 1).to_u64()
+        height: std.num.max(std.num.max(baseline + pixels_up(-s.descender), pixels(s.height)), 1)
+        baseline
+    }
+}
+
+/// 64ths of a pixel, rounded to the nearest and rounded up.
+priv fn pixels(n: i64) -> u64 { ((std.num.max(n, 0) + 32) / 64).to_u64() }
+priv fn pixels_up(n: i64) -> u64 { ((std.num.max(n, 0) + 63) / 64).to_u64() }
+
+priv fn face_parts(face: u64) -> CFaceParts needs { std.Unsafe } {
+    let parts: std.ffi.Ptr<CFaceParts> = std.ffi.Ptr.from_raw(face + FACE_PARTS_AT)
+    parts.read()
+}
+
+priv fn image_of(face: u64) -> CImage needs { std.Unsafe } {
+    let image: std.ffi.Ptr<CImage> = std.ffi.Ptr.from_raw(face_parts(face).glyph + GLYPH_IMAGE_AT)
+    image.read()
+}
+
+pub fn Font.has(f: Font, character: u32) -> bool needs { FontLibrary } {
+    FontLibrary.FT_Get_Char_Index(f.face, character.to_u64()) != 0
+}
+
+/// Draws a character into `mask`, which is `cells` cells wide and one high, with one byte per pixel.
+/// A font that lacks the character draws its own sign for that.
+pub fn Font.draw(f: Font, character: u32, cells: u64, mut mask: [u8])
+    needs { Native, FontLibrary } {
+    for value in mut mask { value = 0 }
+    let number = FontLibrary.FT_Get_Char_Index(f.face, character.to_u64())
+    let flags = FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT
+    if FontLibrary.FT_Load_Glyph(f.face, number, flags) != 0 { return }
+    copy_glyph(image_of(f.face), f.cell, cells * f.cell.width, mut mask)
+}
+
+/// What reaches out of the cells is cut off, so that no character touches its neighbours.
+priv fn copy_glyph(g: CImage, cell: CellSize, width: u64, mut mask: [u8]) needs { std.Unsafe } {
+    if g.pixels == 0 || g.pitch < 0 { return }
+    let from: std.ffi.Ptr<u8> = std.ffi.Ptr.from_raw(g.pixels)
+    let top = cell.baseline.to_i64() - g.top.to_i64()
+    for row in 0..g.rows.to_u64() {
+        let y = top + row.to_i64()
+        if y < 0 || y >= cell.height.to_i64() { continue }
+        for column in 0..g.width.to_u64() {
+            let x = g.left.to_i64() + column.to_i64()
+            if x < 0 || x >= width.to_i64() { continue }
+            let start = row * g.pitch.to_u64()
+            let value: u8 = if g.mode == PIXEL_MODE_GREY {
+                from.read_at(start + column)
+            } else if g.mode == PIXEL_MODE_MONO {
+                if from.read_at(start + column / 8) >> (7 - column % 8).to_u8() & 1 == 1 { 255 }
+                else { 0 }
+            } else { 0 }
+            mask[y.to_u64() * width + x.to_u64()] = value
+        }
+    }
+}

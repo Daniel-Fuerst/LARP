@@ -63,6 +63,20 @@ catches single slowdowns, the target many small ones that add up. It is not chec
 
 `blood bench -k s001` shows the current values.
 
+## Drawing (S003)
+
+A window of 1920x1080 with cells of 9x20 pixels, full of coloured text. Measured on 2026-12-27.
+
+| Benchmark | Measured | Budget |
+|---|---|---|
+| `bench_s003_one_row` | 0.02 ms | 2 ms for a key press |
+| `bench_s003_full_screen` | 1.1 ms | 6 ms |
+| `bench_s003_scroll_one_line` | 1.2 ms | 6 ms |
+
+ADR 0003 expected full repaints to be close to the budget and planned to move existing pixels when
+scrolling. With a fifth of the budget used, scrolling simply repaints. Copying a finished frame to the
+compositor comes on top; S005 measures both together.
+
 ## Starting a program (S002)
 
 `blood bench` allows no system access, so timings that need it are in the package `measure`, which is not

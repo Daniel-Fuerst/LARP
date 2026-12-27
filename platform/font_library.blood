@@ -1,0 +1,68 @@
+// Calls into FreeType, which draws characters, and fontconfig, which finds font files. Objects are
+// addresses in C memory. The structures follow the headers of FreeType 2 on 64-bit systems.
+namespace larp.platform
+
+pub extern service FontLibrary {
+    fn FT_Init_FreeType(mut library: CAddress) -> i32 = "FT_Init_FreeType"
+    fn FT_New_Face(library: u64, path: std.ffi.CStr, index: i64, mut face: CAddress) -> i32 =
+        "FT_New_Face"
+    fn FT_Done_Face(face: u64) -> i32 = "FT_Done_Face"
+    fn FT_Set_Char_Size(
+        face: u64, width: i64, height: i64, horizontal_dpi: u32, vertical_dpi: u32
+    ) -> i32 = "FT_Set_Char_Size"
+    fn FT_Get_Char_Index(face: u64, character: u64) -> u32 = "FT_Get_Char_Index"
+    fn FT_Load_Glyph(face: u64, glyph: u32, flags: i32) -> i32 = "FT_Load_Glyph"
+
+    fn FcPatternCreate() -> u64 = "FcPatternCreate"
+    fn FcNameParse(name: std.ffi.CStr) -> u64 = "FcNameParse"
+    fn FcConfigSubstitute(config: u64, pattern: u64, kind: i32) -> i32 = "FcConfigSubstitute"
+    fn FcDefaultSubstitute(pattern: u64) = "FcDefaultSubstitute"
+    fn FcFontMatch(config: u64, pattern: u64, mut result: CNumber) -> u64 = "FcFontMatch"
+    fn FcPatternGetString(
+        pattern: u64, name: std.ffi.CStr, number: i32, mut text: CAddress
+    ) -> i32 = "FcPatternGetString"
+    fn FcPatternGetInteger(
+        pattern: u64, name: std.ffi.CStr, number: i32, mut value: CNumber
+    ) -> i32 = "FcPatternGetInteger"
+    fn FcPatternDestroy(pattern: u64) = "FcPatternDestroy"
+}
+
+/// Room for an address that C fills in.
+@repr(C) @derive(Copy)
+priv struct CAddress { value: u64 }
+
+// Parts of FreeType's structures, and where they start in the whole.
+
+/// Of `FT_Face`: its glyph slot and its size.
+@repr(C) @derive(Copy)
+priv struct CFaceParts { glyph: u64, size: u64 }
+priv const FACE_PARTS_AT: u64 = 152
+
+/// Of `FT_Size`: its measures. All but the first two count in 64ths of a pixel.
+@repr(C) @derive(Copy)
+priv struct CSizeMeasures {
+    horizontal_size: u16, vertical_size: u16
+    horizontal_scale: i64, vertical_scale: i64
+    ascender: i64, descender: i64, height: i64, widest: i64
+}
+priv const SIZE_MEASURES_AT: u64 = 24
+
+/// Of `FT_GlyphSlot`: how far the next character is, in 64ths of a pixel.
+priv const GLYPH_ADVANCE_AT: u64 = 128
+
+/// Of `FT_GlyphSlot`: its image and where that belongs.
+@repr(C) @derive(Copy)
+priv struct CImage {
+    rows: u32, width: u32, pitch: i32, pixels: u64, greys: u16, mode: u8, palette_mode: u8
+    palette: u64
+    left: i32, top: i32
+}
+priv const GLYPH_IMAGE_AT: u64 = 152
+
+priv const FT_LOAD_DEFAULT: i32 = 0
+priv const FT_LOAD_RENDER: i32 = 4
+/// Fits the letters to whole pixels vertically but keeps their widths.
+priv const FT_LOAD_TARGET_LIGHT: i32 = 0x10000
+priv const PIXEL_MODE_MONO: u8 = 1
+priv const PIXEL_MODE_GREY: u8 = 2
+priv const FC_MATCH_PATTERN: i32 = 0

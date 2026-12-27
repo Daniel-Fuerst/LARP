@@ -9,8 +9,4 @@ pub fn print_error(message: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("larp: $message")
 }
 
-pub fn print_bytes(bytes: [u8]) -> bool needs { std.sys.Stdio } {
-    try { std.sys.Stdio.write_out(bytes)?; true } catch { std.sys.IoError { .. } => false }
-}
-
 pub fn command_line() -> Vec<str> needs { std.sys.Env } { std.os.args() }

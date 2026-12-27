@@ -4,9 +4,8 @@ A fast terminal emulator for Linux on Wayland, written in [Blood](https://github
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** the terminal core understands the output of programs
-([supported sequences](docs/sequences.md)), and a shell runs on LARP's own pseudo-terminal. There is no
-window yet: the output of the shell goes to the terminal LARP was started from.
+**State:** LARP opens a window and shows what the shell prints
+([supported sequences](docs/sequences.md)). The keyboard follows with S004.
 
 ## Requirements
 
@@ -15,8 +14,9 @@ window yet: the output of the shell goes to the terminal LARP was started from.
 - Clang 16 or newer, which Blood uses to build
 - Git
 
-The Wayland and font libraries named in the brief are not needed yet; the stories that use them add them
-here.
+- `wayland-client`, FreeType 2 and fontconfig, with the headers of `wayland-client`
+- For the tests of the window: `kwin_wayland` and `kscreen-doctor` from KDE. They run without a display
+  and do not touch your desktop.
 
 ## Build and run
 
