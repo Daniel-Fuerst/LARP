@@ -9,6 +9,10 @@ pub enum WindowEvent {
     CloseRequested
     /// A key was pressed or repeats itself.
     KeyPressed { press: larp.core.KeyPress }
+    /// The wheel was turned by parts of a notch, see `NOTCH`. Up is positive.
+    WheelTurned { parts: i32 }
+    /// Two fingers moved on the touchpad, in pixels of the display. Down on the pad is positive.
+    Swiped { pixels: f64 }
     /// The connection to the compositor is gone.
     Lost
 }
@@ -51,6 +55,7 @@ pub linear struct Window {
     priv shown: (u64, u64)
     priv is_configured: bool
 
+    priv pointer: Pointer
     priv keyboard_object: u64
     priv keyboard: Keyboard
     /// A layout that has not been read yet: file and size. Reading it takes longer than the first
@@ -92,7 +97,8 @@ pub fn open_window(title: str) -> Window
         xdg_surface: 0, toplevel: 0, viewport: 0, fractional_scale: 0, frame: 0, buffers: []
         asked_width: 0, asked_height: 0, natural_width: 640, natural_height: 480, scale: SCALE_ONE
         serial: .None, shown: (0, 0), is_configured: false
-        keyboard_object: 0, keyboard: no_keyboard(), keymap: .None, repeat: Repeat {}
+        pointer: Pointer {}, keyboard_object: 0, keyboard: no_keyboard(), keymap: .None
+        repeat: Repeat {}
     }
     let _ = Wayland.wl_display_roundtrip(display)
     while w.next_event().is_some() {}
@@ -305,6 +311,7 @@ priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent>
         if e.number == 0 { use_devices(mut w, object_argument(w.words, e, 0)) }
         return .None
     }
+    if e.object == w.pointer.object { return handle_pointer(mut w, e) }
     if e.object == w.keyboard_object { return handle_keyboard(mut w, e) }
     if e.object == w.toplevel { return handle_toplevel(mut w, e) }
     if e.object == w.xdg_surface { return handle_configure(mut w, e) }
@@ -381,6 +388,13 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
 // The keyboard
 
 priv fn use_devices(mut w: Window, capabilities: u64) needs { Wayland } {
+    let has_pointer = capabilities & SEAT_HAS_POINTER != 0
+    if has_pointer && w.pointer.object == 0 {
+        w.pointer.object = create(w.globals.seat, SEAT_GET_POINTER, .Pointer, [0], w.queue)
+    } else if !has_pointer && w.pointer.object != 0 {
+        destroy(w.pointer.object, POINTER_RELEASE)
+        w.pointer = Pointer {}
+    }
     let has_keyboard = capabilities & SEAT_HAS_KEYBOARD != 0
     if has_keyboard && w.keyboard_object == 0 {
         w.keyboard_object = create(w.globals.seat, SEAT_GET_KEYBOARD, .Keyboard, [0], w.queue)

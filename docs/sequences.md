@@ -41,6 +41,7 @@ unless a default is given.
 | `CSI n I`, `Z` | CHT, CBT | tab stops forward, backward | S001 tabs |
 | `CSI n g` | TBC | 0 (default) removes this tab stop, 3 all | S001 tabs |
 | `CSI n J` | ED | erase 0 (default) to the end, 1 from the start, 2 everything | S001 erase in display |
+| `CSI 3 J` | ED | empty the history, keep the screen | S007 a program can empty the history |
 | `CSI n K` | EL | the same for the row | S001 erase in line |
 | `CSI n X`, `@`, `P` | ECH, ICH, DCH | erase, insert, delete characters | S001 erase, insert and delete characters |
 | `CSI n L`, `M` | IL, DL | insert, delete lines | S001 insert and delete lines |
@@ -130,5 +131,5 @@ Ctrl.
 - Characters without width, such as combining accents, are left out until S014.
 - Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
   on its keys.
-- Later stories add: scrollback and `CSI 3 J` (S007), cursor shapes (S009), marked
+- Later stories add: cursor shapes (S009), marked
   pasting (S011), mouse and focus (S012), titles, links and the bell (S016).

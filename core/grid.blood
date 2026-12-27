@@ -158,6 +158,30 @@ priv fn keep_row(mut g: Grid, start: u64, wrapped: bool) -> u64 {
     free
 }
 
+/// Empties the history. The cells of the screen move to the front, so that the places behind them
+/// are free again.
+priv fn drop_history(mut g: Grid) {
+    if g.history.starts.is_empty() { return }
+    let end = g.rows * g.columns
+    let free: u64 = 0
+    for row in 0..g.rows {
+        let start = g.starts[row]
+        if start < end { continue }
+        while is_place_used(g, free) { free = free + g.columns }
+        g.cells.copy_within(free, start, g.columns)
+        g.starts[row] = free
+    }
+    g.cells.truncate(end)
+    g.history.starts.clear()
+    g.history.wrapped.clear()
+    g.history.first = 0
+}
+
+priv fn is_place_used(g: Grid, start: u64) -> bool {
+    for other in g.starts { if other == start { return true } }
+    false
+}
+
 priv fn scroll_down(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
     let n = std.num.min(count, to - from)
     rotate_rows(mut g, from, to, to - from - n)

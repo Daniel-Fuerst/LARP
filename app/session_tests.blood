@@ -224,3 +224,62 @@ test "S006 a tiny window neither crashes nor loses text" {
         larp.platform.stop_compositor(move c)?
     }
 }
+
+priv const KEY_LEFT_SHIFT: u32 = 42
+priv const KEY_PAGE_UP: u32 = 104
+
+/// Turns the wheel by this many rows. The compositor reports it as a way, like a touchpad.
+priv fn turn_by_rows(s: Session, h: larp.platform.Hands, rows: i32)
+    needs { larp.platform.Wayland } {
+    h.turn_wheel(rows * s.font.cell().height.to_i32())
+}
+
+test "S007 wheel and keys look back, and typing returns to the newest row" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "seq 100; exec cat"])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        let seen: Vec<str> = [row_text(s.terminal, 0)]
+        if hands is .Some(h) {
+            h.move_to(800, 500)
+            turn_by_rows(s, h, -2)
+            turn_by_rows(s, h, -4)
+            let _ = run_for(mut s, 100)
+            seen.push(row_text(s.terminal, 0))
+            h.key(KEY_LEFT_SHIFT, true)
+            h.tap(KEY_PAGE_UP)
+            h.key(KEY_LEFT_SHIFT, false)
+            let _ = run_for(mut s, 100)
+            seen.push(row_text(s.terminal, 0))
+            turn_by_rows(s, h, 3)
+            let _ = run_for(mut s, 100)
+            seen.push(row_text(s.terminal, 0))
+            h.tap(KEY_A)
+            let _ = run_for(mut s, 100)
+            seen.push(row_text(s.terminal, 0))
+        }
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert std.text.join(seen, " ") == "72 66 36 39 72"
+    }
+}
+
+test "S007 the wheel scrolls in less" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "seq 100 | LESS= less"])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        let before = row_text(s.terminal, 0)
+        if hands is .Some(h) {
+            h.move_to(800, 500)
+            turn_by_rows(s, h, 3)
+        }
+        assert run_for(mut s, 200).is_none()
+        let after = row_text(s.terminal, 0)
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert before == "1" && after == "4"
+    }
+}

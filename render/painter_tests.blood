@@ -137,3 +137,35 @@ test "S003 drawing uses no new memory" {
     }
     assert std.perf.heap_allocs() == before
 }
+
+priv fn draw_all(mut p: Painter, t: larp.core.Terminal) -> bool {
+    let _ = p.find_missing(t)
+    p.draw(t)
+}
+
+/// The lines in which the last column of pixels has the colour of the bar.
+priv fn bar_of(p: Painter) -> Option<Lines> {
+    let found: Option<Lines> = .None
+    let l = p.layout()
+    for y in 0..l.height {
+        if p.pixels()[(y + 1) * l.width - 1] != p.theme.indicator { continue }
+        found = .Some(Lines { from: if found is .Some(f) { f.from } else { y }, to: y + 1 })
+    }
+    found
+}
+
+test "S007 a bar shows the place in the history" {
+    let p = test_painter(3, 3)
+    let t = larp.core.Terminal.with_history(3, 3, 50)
+    let height = p.layout().height
+    // The usual length would fill this small window.
+    p.theme.indicator_length = 2
+    for _ in 0..12 { t.feed([13u8, 10]) }
+    assert draw_all(mut p, t) && bar_of(p).is_none()
+    let _ = t.scroll_view(100)
+    assert draw_all(mut p, t) && bar_of(p) is .Some(top) && top.from == 0 && top.to > 0
+    let _ = t.scroll_view(-5)
+    assert draw_all(mut p, t) && bar_of(p) is .Some(middle) && middle.from > 0 && middle.to < height
+    let _ = t.show_newest()
+    assert draw_all(mut p, t) && bar_of(p).is_none()
+}

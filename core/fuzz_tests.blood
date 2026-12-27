@@ -2,14 +2,14 @@
 namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
-priv const FRAGMENTS: [str; 46] = [
+priv const FRAGMENTS: [str; 47] = [
     "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
     "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
     "X", "S", "T", "b", "r", "m", "h", "l",
     "\r", "\n",
     "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l",
     "\x1b[38;2;", "\x1b[2;5r",
-    "\x1b[4h", "\x1b(0", "\x1bM", "\x1b[?7l", "\x1b[?7h"
+    "\x1b[4h", "\x1b(0", "\x1bM", "\x1b[?7l", "\x1b[?7h", "\x1b[3J"
 ]
 
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
@@ -43,6 +43,8 @@ priv fn check_state(t: Terminal) needs { std.test.Asserts } {
     assert t.top < t.bottom && t.bottom <= t.rows
     assert t.styles.count <= t.styles.styles.len()
     assert t.replies.len() <= MAX_REPLIES
+    assert t.scrolled <= t.history_length()
+    for row in 0..t.rows { assert view_start(t, row) + t.columns <= t.grid.cells.len() }
     check_grid(t.grid, t.styles.count)
     check_grid(t.hidden_grid, t.styles.count)
 }
@@ -259,6 +261,7 @@ test "S006 random output and random sizes keep the state valid" {
             t.feed(random_output(mut rng, 60).view_of())
             check_state(t)
             t.resize(rng.below(40), rng.below(14))
+            let _ = t.scroll_view(rng.below(30).to_i64() - 15)
             check_state(t)
         }
     }

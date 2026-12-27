@@ -15,7 +15,7 @@ static const struct wl_interface *const interfaces[] = {
     &wp_viewporter_interface, &wp_viewport_interface, &wp_fractional_scale_manager_v1_interface,
     &wp_fractional_scale_v1_interface, &zxdg_decoration_manager_v1_interface,
     &zxdg_toplevel_decoration_v1_interface, &wl_keyboard_interface,
-    &org_kde_kwin_fake_input_interface,
+    &org_kde_kwin_fake_input_interface, &wl_pointer_interface,
 };
 
 const void *larp_interface(int number) { return interfaces[number]; }

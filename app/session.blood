@@ -19,6 +19,8 @@ pub linear struct Session {
     priv padding: u64
     pub terminal: larp.core.Terminal
     priv painter: larp.render.Painter
+    /// What the wheel or the touchpad moved beyond whole rows.
+    priv part_of_row: f64
     /// Buffers that every turn uses again: output, input, one image, changed lines.
     priv output: Vec<u8>
     priv input: std.bytes.Bytes
@@ -89,6 +91,7 @@ pub fn open_session(
     shell.resize(size_of(layout, terminal))
     Session {
         shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
+        part_of_row: 0.0
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
     }
@@ -133,6 +136,7 @@ priv fn lay_out(
     let (width, height) = window.size()
     larp.render.Layout {
         width, height, cell_width: cell.width, cell_height: cell.height, padding: margin
+        scale: window.scale() * 120 / larp.platform.SCALE_ONE
     }
 }
 
@@ -159,11 +163,12 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
         match event {
             .CloseRequested | .Lost => return .Some(0)
             .Resized => is_resized = true
-            .KeyPressed { press } => {
-                s.input.clear()
-                s.terminal.encode_key(press, mut s.input)
-                let _ = s.shell.send(s.input)
+            .KeyPressed { press } => press_key(mut s, press)
+            .WheelTurned { parts } => {
+                let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
+                scroll(mut s, notches * s.settings.wheel_rows.to_f64())
             }
+            .Swiped { pixels } => scroll(mut s, pixels / s.font.cell().height.to_f64())
         }
     }
     // Once for all events, because dragging the edge of the window brings many.

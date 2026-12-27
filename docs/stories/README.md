@@ -16,7 +16,7 @@ daily work.
 | 5a | [S018](018-status-replies.md) | Programs get answers to their questions | S004 | S | In review |
 | 6 | [S005](005-speed-budgets.md) | Startup and typing speed are checked automatically | S004 | M | In review |
 | 7 | [S006](006-resize.md) | Resizing the window reflows the text | S004 | M | In review |
-| 8 | [S007](007-scrollback.md) | Scrolling back through earlier output | S006 | M | Confirmed |
+| 8 | [S007](007-scrollback.md) | Scrolling back through earlier output | S006 | M | In review |
 | 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | Confirmed |
 | 10 | [S009](009-cursors.md) | Different text cursors | S008 | M | Confirmed |
 | 11 | [S010](010-mouse-pointer.md) | A fitting mouse pointer | S008 | S | Confirmed |

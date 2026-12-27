@@ -10,6 +10,11 @@ pub struct Theme {
     pub cursor: u32
     /// The character under a block cursor.
     pub cursor_text: u32
+    /// The bar at the right edge that shows the place in the history: its colour, and its width and
+    /// shortest length in logical pixels.
+    pub indicator: u32
+    pub indicator_width: u64
+    pub indicator_length: u64
     /// Space between the text and the edge of the window, in logical pixels.
     pub padding: u64
 }
@@ -22,7 +27,8 @@ pub fn dark_theme() -> Theme {
             0x23262e, 0xe8697a, 0x86c779, 0xe3b866, 0x6ea3f7, 0xb98af0, 0x5cc5c9, 0xb9bfcc
             0x4d5361, 0xf58a98, 0xa3dc96, 0xf2cd85, 0x93bcff, 0xcfa9fb, 0x83dadd, 0xf0f2f7
         ]
-        cursor: 0x6ea3f7, cursor_text: 0x16181d, padding: 8
+        cursor: 0x6ea3f7, cursor_text: 0x16181d, indicator: 0x5b6375, indicator_width: 4
+        indicator_length: 24, padding: 8
     }
 }
 

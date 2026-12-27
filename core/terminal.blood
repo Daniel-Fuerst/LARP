@@ -51,6 +51,10 @@ pub struct Terminal {
     priv shows_cursor: bool
     /// Cursor keys start with `ESC O` instead of `ESC [`.
     priv sends_cursor_keys: bool
+    /// Rows that the view is above the screen, see `history.blood`.
+    priv scrolled: u64
+    /// The view shows other rows than at the last `clear_changes`.
+    priv is_view_changed: bool
     /// Answers that the program has not received yet.
     priv replies: std.bytes.Bytes
 }
@@ -76,14 +80,16 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
     let style_limit = style_limit_for(w, h)
     let home = saved_home()
     let t = Terminal {
-        columns: w, rows: h, parser: new_parser(), grid: new_grid(w, h, std.num.min(limit, MAX_HISTORY))
+        columns: w, rows: h, parser: new_parser(),
+        grid: new_grid(w, h, std.num.min(limit, MAX_HISTORY))
         hidden_grid: new_grid(w, h, 0), is_alternate: false, changed: Vec.filled<bool>(h, true)
         styles: new_style_table(style_limit)
         renumbered: Vec.filled<u32>(style_limit, 0), pen: Style.plain(), pen_number: .None
         blank: .None, cursor: home.cursor, saved: home, hidden_saved: home, top: 0, bottom: h
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
-        sends_cursor_keys: false, replies: std.bytes.Bytes.with_capacity(MAX_REPLIES)
+        sends_cursor_keys: false, scrolled: 0, is_view_changed: false
+        replies: std.bytes.Bytes.with_capacity(MAX_REPLIES)
     }
     set_default_tab_stops(mut t)
     t
@@ -91,7 +97,12 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
 
 pub fn Terminal.columns(t: Terminal) -> u64 { t.columns }
 pub fn Terminal.rows(t: Terminal) -> u64 { t.rows }
-pub fn Terminal.cell(t: Terminal, row: u64, column: u64) -> Cell { cell_at(t.grid, row, column) }
+
+/// A cell of the view: of the screen, unless the view is scrolled back.
+pub fn Terminal.cell(t: Terminal, row: u64, column: u64) -> Cell {
+    t.grid.cells[view_start(t, row) + column]
+}
+
 pub fn Terminal.style_of(t: Terminal, cell: Cell) -> Style {
     t.styles.styles[cell.style_number().to_u64()]
 }
@@ -100,12 +111,19 @@ pub fn Terminal.is_cursor_visible(t: Terminal) -> bool { t.shows_cursor }
 pub fn Terminal.is_on_alternate_screen(t: Terminal) -> bool { t.is_alternate }
 
 /// The text of this row goes on in the next one because it did not fit.
-pub fn Terminal.is_wrapped(t: Terminal, row: u64) -> bool { t.grid.wrapped[row] }
+pub fn Terminal.is_wrapped(t: Terminal, row: u64) -> bool {
+    is_row_wrapped(t.grid, t.history_length() - t.scrolled + row)
+}
 
-/// The cells of this row may have changed since the last `clear_changes`. The cursor is not
+/// Cells of this row of the view may have changed since the last `clear_changes`. The cursor is not
 /// included: whoever draws it knows where it was.
-pub fn Terminal.is_changed(t: Terminal, row: u64) -> bool { t.changed[row] }
-pub fn Terminal.clear_changes(mut t: Terminal) { fill_range(mut t.changed, 0, t.rows, false) }
+pub fn Terminal.is_changed(t: Terminal, row: u64) -> bool {
+    t.is_view_changed || (row >= t.scrolled && t.changed[row - t.scrolled])
+}
+pub fn Terminal.clear_changes(mut t: Terminal) {
+    fill_range(mut t.changed, 0, t.rows, false)
+    t.is_view_changed = false
+}
 
 /// What the program has to receive because it asked. After sending it, `clear_replies` starts over.
 pub fn Terminal.replies(t: Terminal) -> [u8] { t.replies.view_of() }
@@ -184,8 +202,8 @@ priv fn print_character(mut t: Terminal, character: u32) {
     t.last_character = character
 }
 
-/// Skips the last cell of the row, where a wide character does not fit. It is marked, so that it does
-/// not become a space when the text is wrapped anew.
+/// Skips the last cell of the row, where a wide character does not fit. It is marked, so that it
+/// does not become a space when the text is wrapped anew.
 priv fn leave_gap(mut t: Terminal) {
     prepare_cells(mut t, t.cursor.row, t.columns - 1, t.columns)
     set_cell(mut t.grid, t.cursor.row, t.columns - 1, GAP_CELL)
@@ -246,6 +264,7 @@ priv fn scroll_off(mut t: Terminal, count: u64) {
     }
     let blank = blank_cell(mut t)
     scroll_out(mut t.grid, t.bottom, count, blank)
+    follow_history(mut t, if t.is_alternate { 0 } else { std.num.min(count, t.bottom) })
     mark_changed(mut t, 0, t.bottom)
 }
 

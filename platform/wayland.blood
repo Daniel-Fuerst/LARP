@@ -29,7 +29,7 @@ pub extern service Wayland {
 priv enum Interface {
     Registry, Compositor, Surface, Shm, ShmPool, Buffer, Callback, Seat, WmBase, XdgSurface
     Toplevel, Viewporter, Viewport, FractionalScaleManager, FractionalScale, DecorationManager
-    Decoration, Keyboard, FakeInput
+    Decoration, Keyboard, FakeInput, Pointer
 }
 
 priv fn interface_number(i: Interface) -> i32 {
@@ -38,6 +38,7 @@ priv fn interface_number(i: Interface) -> i32 {
         .Callback => 6, .Seat => 7, .WmBase => 8, .XdgSurface => 9, .Toplevel => 10
         .Viewporter => 11, .Viewport => 12, .FractionalScaleManager => 13, .FractionalScale => 14
         .DecorationManager => 15, .Decoration => 16, .Keyboard => 17, .FakeInput => 18
+        .Pointer => 19
     }
 }
 

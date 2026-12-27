@@ -14,7 +14,7 @@ pub fn Terminal.resize(mut t: Terminal, columns: u64, rows: u64) {
     if t.is_alternate {
         // The cursor of the main screen waits where leaving the alternate screen looks for it.
         let mark = mark_of(t.hidden_saved.cursor, t.columns)
-        let result = reflow(t.hidden_grid, w, h, mark, mark)
+        let result = reflow(t.hidden_grid, w, h, mark, mark, 0)
         t.hidden_grid = move result.grid
         t.hidden_saved.cursor = cursor_at(result.cursor, w, h)
         t.grid = cut_grid(t.grid, w, h)
@@ -22,7 +22,8 @@ pub fn Terminal.resize(mut t: Terminal, columns: u64, rows: u64) {
         t.saved.cursor = inside(t.saved.cursor, w, h)
     } else {
         let saved = mark_of(t.saved.cursor, t.columns)
-        let result = reflow(t.grid, w, h, mark_of(t.cursor, t.columns), saved)
+        let result = reflow(t.grid, w, h, mark_of(t.cursor, t.columns), saved, t.scrolled)
+        t.scrolled = result.scrolled
         t.grid = move result.grid
         t.cursor = cursor_at(result.cursor, w, h)
         t.saved.cursor = cursor_at(result.saved, w, h)
@@ -79,7 +80,7 @@ priv fn cursor_at(m: Mark, columns: u64, rows: u64) -> Cursor {
 
 // Wrapping anew
 
-priv struct Reflowed { grid: Grid, cursor: Mark, saved: Mark }
+priv struct Reflowed { grid: Grid, cursor: Mark, saved: Mark, scrolled: u64 }
 
 /// Collects rows one after the other. Row number `n` goes to place `n % places`, so of too many
 /// rows the last ones stay.
@@ -130,7 +131,8 @@ priv fn row_start(g: Grid, row: u64) -> u64 {
 }
 priv fn is_row_wrapped(g: Grid, row: u64) -> bool {
     let kept = g.history.starts.len()
-    if row < kept { g.history.wrapped[history_place(g.history, row)] } else { g.wrapped[row - kept] }
+    if row < kept { return g.history.wrapped[history_place(g.history, row)] }
+    g.wrapped[row - kept]
 }
 
 /// Cells of a row without the empty ones at its end.
@@ -140,9 +142,11 @@ priv fn used_length(g: Grid, start: u64) -> u64 {
     n
 }
 
-/// Wraps all text of a grid for another size and follows two places in it. Both count from the top
-/// of the screen.
-priv fn reflow(g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark) -> Reflowed {
+/// Wraps all text of a grid for another size and follows two places in it, which count from the top
+/// of the screen, and the first row of a view that is `scrolled` rows above it.
+priv fn reflow(
+    g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark, scrolled: u64
+) -> Reflowed {
     let kept = g.history.starts.len()
     // Empty rows below the text and the cursor are no text.
     let end = g.rows
@@ -152,12 +156,13 @@ priv fn reflow(g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark) -> R
         grid: empty_grid(columns, rows, limit), places: limit + rows, wrapped: [], count: 0
         column: 0
     }
-    // The cursor, the saved cursor and the first row of the screen.
-    let marks: [Mark; 3] = [
+    // The cursor, the saved cursor, the first row of the screen and that of the view.
+    let marks: [Mark; 4] = [
         Mark { row: kept + cursor.row, column: cursor.column }
         Mark { row: kept + saved.row, column: saved.column }, Mark { row: kept, column: 0 }
+        Mark { row: kept - scrolled, column: 0 }
     ]
-    let found: [Mark; 3] = marks
+    let found: [Mark; 4] = marks
     let is_new_line = true
     for row in 0..kept + end {
         if is_new_line { begin_row(mut out) }
@@ -179,7 +184,7 @@ priv fn reflow(g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark) -> R
             put_cell(mut out, cell)
             if cell.is_wide() { put_cell(mut out, g.cells[start + column + 1]) }
         }
-        for i in 0..3u64 {
+        for i in 0..4u64 {
             if marks[i].row != row || marks[i].column < length { continue }
             // Behind the text. Only the place directly behind it can be behind the last column.
             let column = out.column + marks[i].column - length
@@ -190,17 +195,22 @@ priv fn reflow(g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark) -> R
     }
     let top = new_top(found[2].row, out.count, rows, end == g.rows)
     while out.count < top + rows { begin_row(mut out) }
+    // A view of the screen stays there. Another keeps its first row, as far as that still exists.
+    let back = if scrolled == 0 { 0 } else {
+        std.num.min(top - std.num.min(top, found[3].row), std.num.min(top, limit))
+    }
     Reflowed {
-        cursor: below(found[0], top), saved: below(found[1], top), grid: arrange(move out, top)
+        cursor: below(found[0], top), saved: below(found[1], top), scrolled: back
+        grid: arrange(move out, top)
     }
 }
 
 /// Notes the new place of the marks between two columns of a row, now that its cells go there.
 @inline
 priv fn follow(
-    mut found: [Mark; 3], marks: [Mark; 3], row: u64, from: u64, to: u64, out: Rows
+    mut found: [Mark; 4], marks: [Mark; 4], row: u64, from: u64, to: u64, out: Rows
 ) {
-    for i in 0..3u64 {
+    for i in 0..4u64 {
         let m = marks[i]
         if m.row != row || m.column < from || m.column > to { continue }
         found[i] = Mark { row: out.count - 1, column: out.column + m.column - from }

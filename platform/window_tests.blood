@@ -156,3 +156,42 @@ test "S004 losing the focus ends the repetition of a held key" {
         stop_compositor(move c)?
     }
 }
+
+/// Hands an event of the mouse to the window, as if the compositor had sent it.
+priv fn pointer_event(mut w: Window, number: u64, arguments: [u64]) {
+    w.words.push(arguments.len() + 3)
+    w.words.push(w.pointer.object)
+    w.words.push(number)
+    for a in arguments { w.words.push(a) }
+}
+
+test "S007 the notches of a wheel count, and the way only without them" {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let w = open_test_window(c)?
+        assert await_event(mut w) is .Some(.Resized)
+        while w.next_event().is_some() {}
+        // The compositor of the tests has no mouse, so a number that no object has stands for it.
+        w.pointer.object = 1
+        // A wheel, up by one notch: a way, parts of a notch, the end of the frame.
+        pointer_event(mut w, 4, [0, 0, signed(-15 * 256)])
+        pointer_event(mut w, 9, [0, signed(-120)])
+        pointer_event(mut w, 5, [])
+        let up = w.next_event()
+        // Older compositors count whole notches.
+        pointer_event(mut w, 8, [0, 2])
+        pointer_event(mut w, 5, [])
+        let down = w.next_event()
+        // A touchpad. The horizontal way does not count.
+        pointer_event(mut w, 4, [0, 1, 5120])
+        pointer_event(mut w, 4, [0, 0, 2560])
+        pointer_event(mut w, 5, [])
+        let swipe = w.next_event()
+        w.pointer.object = 0
+        w.close()
+        stop_compositor(move c)?
+        assert up is .Some(.WheelTurned { parts }) && parts == 120
+        assert down is .Some(.WheelTurned { parts }) && parts == -240
+        assert swipe is .Some(.Swiped { pixels }) && pixels == -10.0
+    }
+}

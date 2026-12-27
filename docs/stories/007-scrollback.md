@@ -1,6 +1,6 @@
 # S007: Scrolling back through earlier output
 
-- **Status:** Confirmed · **Order:** 8 · **Depends on:** S006
+- **Status:** In review · **Order:** 8 · **Depends on:** S006
 
 ## Story
 
@@ -42,3 +42,6 @@ As a user, I want to scroll back smoothly through earlier output, even while new
 ## Notes
 
 - The number of lines becomes a setting with S008.
+- The wheel moves three rows for each notch. A touchpad moves by the height of the rows, in whole rows.
+- The indicator is only there while the view is scrolled back.
+- On the alternate screen Shift with Page Up and Page Down goes to the program.

@@ -81,3 +81,19 @@ pub fn bench_s005_many_colours(mut b: std.perf.Bencher) -> u64 {
     }
     p.pixels()[20000].to_u64()
 }
+
+/// Looking through a full history, three rows at a time as with the wheel.
+pub fn bench_s007_look_through_history(mut b: std.perf.Bencher) -> u64 {
+    let (p, _) = full_screen()
+    let t = larp.core.Terminal.with_history(SCREEN.columns(), SCREEN.rows(), 10000)
+    let line = std.bytes.of_str("some words of an earlier line, not too short\r\n")
+    for _ in 0..10100 { print_to(mut t, line) }
+    let way: i64 = 3
+    while b.step() {
+        if !t.scroll_view(way) { way = -way }
+        let _ = p.find_missing(t)
+        let _ = p.draw(t)
+        t.clear_changes()
+    }
+    p.pixels()[20000].to_u64()
+}

@@ -24,8 +24,9 @@ priv fn erase_in_line(mut t: Terminal, which: u64) {
     }
 }
 
-/// Part 3, the scrollback, comes with S007.
+/// Part 3 is what left the screen at the top.
 priv fn erase_in_display(mut t: Terminal, which: u64) {
+    if which == 3 { forget_history(mut t) }
     if which > 2 { return }
     erase_in_line(mut t, which)
     if which != 1 { erase_rows(mut t, t.cursor.row + 1, t.rows) }

@@ -1,0 +1,57 @@
+// The mouse and the touchpad. Movements of the wheel are collected until the compositor says that
+// they belong together.
+namespace larp.platform
+
+/// One notch of a mouse wheel in `WindowEvent.WheelTurned`. Fine wheels send parts of it.
+pub const NOTCH: i32 = 120
+
+@derive(Copy)
+priv struct Pointer {
+    object: u64 = 0
+    /// Since the last frame of events: parts of notches, and the way on a touchpad in 256th of a
+    /// logical pixel. Down is positive.
+    notches: i32 = 0
+    way: i32 = 0
+}
+
+priv const SEAT_GET_POINTER: u32 = 0
+priv const SEAT_HAS_POINTER: u64 = 1
+priv const POINTER_RELEASE: u32 = 1
+priv const VERTICAL: i32 = 0
+
+priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> {
+    match e.number {
+        // Axis: time, axis, way.
+        4 => if number_argument(w.words, e, 1) == VERTICAL {
+            w.pointer.way = add_way(w.pointer.way, number_argument(w.words, e, 2))
+        }
+        // The end of what belongs together.
+        5 => return take_wheel(mut w)
+        // Whole notches from older compositors, and parts of notches from newer ones.
+        8 => if number_argument(w.words, e, 0) == VERTICAL {
+            let count = std.num.clamp(number_argument(w.words, e, 1), -100, 100)
+            w.pointer.notches = add_way(w.pointer.notches, count * NOTCH)
+        }
+        9 => if number_argument(w.words, e, 0) == VERTICAL {
+            w.pointer.notches = add_way(w.pointer.notches, number_argument(w.words, e, 1))
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// Adds without ever leaving the range of the numbers.
+priv fn add_way(a: i32, b: i32) -> i32 {
+    std.num.clamp(a + std.num.clamp(b, -1000000, 1000000), -1000000, 1000000)
+}
+
+/// A wheel reports both its notches and a way. Only the notches count then.
+priv fn take_wheel(mut w: Window) -> Option<WindowEvent> {
+    let notches = w.pointer.notches
+    let way = w.pointer.way
+    w.pointer.notches = 0
+    w.pointer.way = 0
+    if notches != 0 { return .Some(.WheelTurned { parts: -notches }) }
+    if way == 0 { return .None }
+    .Some(.Swiped { pixels: -way.to_f64() / 256.0 * w.scale.to_f64() / SCALE_ONE.to_f64() })
+}

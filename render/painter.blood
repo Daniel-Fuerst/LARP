@@ -14,6 +14,13 @@ pub struct Layout {
     pub cell_width: u64
     pub cell_height: u64
     pub padding: u64
+    /// Pixels for 120 logical pixels, for the sizes in the theme.
+    pub scale: u64 = 120
+}
+
+/// A size of the theme in pixels. What is there at all stays visible.
+priv fn scaled(l: Layout, size: u64) -> u64 {
+    if size == 0 { 0 } else { std.num.max((size * l.scale + 60) / 120, 1) }
 }
 
 /// How many columns and rows fit, at least one of each.
@@ -38,6 +45,8 @@ pub struct Painter {
     /// Where the cursor is in the last frame.
     priv cursor: Option<larp.core.Cursor>
     priv is_all_changed: bool
+    /// The bar that shows the place in the history, if the view is scrolled back.
+    priv indicator: Option<Lines>
     priv blends: Blends
 }
 
@@ -45,7 +54,7 @@ pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
     Painter {
         layout, theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
         cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
-        cursor: .None, is_all_changed: true, blends: new_blends()
+        cursor: .None, is_all_changed: true, indicator: .None, blends: new_blends()
     }
 }
 
@@ -70,6 +79,10 @@ pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
 /// with `add_glyph`.
 pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] from { p } {
     p.missing.clear()
+    // The bar may lie on top of the text, so a move of the bar changes everything.
+    let indicator = indicator_lines(p, t)
+    if indicator != p.indicator { p.is_all_changed = true }
+    p.indicator = indicator
     if is_cache_full(p.cache) {
         p.cache = new_glyph_cache(p.layout.cell_width, p.layout.cell_height)
         p.is_all_changed = true
@@ -113,9 +126,32 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
         if cursor is .Some(at) && at.row == row { draw_cursor(mut p, t, at) }
         if !p.is_all_changed { add_changed_row(mut p, row) }
     }
+    if p.changed.len() > 0 { draw_indicator(mut p) }
     p.cursor = cursor
     p.is_all_changed = false
     p.changed.len() > 0
+}
+
+/// The part of the window's height that the bar takes: the whole height stands for all rows.
+priv fn indicator_lines(p: Painter, t: larp.core.Terminal) -> Option<Lines> {
+    if t.scrolled() == 0 { return .None }
+    let height = p.layout.height
+    let total = t.history_length() + t.rows()
+    let shortest = std.num.min(scaled(p.layout, p.theme.indicator_length), height)
+    let length = std.num.max(height * t.rows() / total, shortest)
+    let from = (height - length) * (t.history_length() - t.scrolled()) / t.history_length()
+    .Some(Lines { from, to: from + length })
+}
+
+priv fn draw_indicator(mut p: Painter) {
+    let .Some(lines) = p.indicator else { return }
+    let l = p.layout
+    let left = l.width - std.num.min(scaled(l, p.theme.indicator_width), l.width)
+    let colour = p.theme.indicator
+    for y in lines.from..lines.to {
+        let line = p.pixels.items.slice_mut(y * l.width + left, y * l.width + l.width)
+        for pixel in mut line { pixel = colour }
+    }
 }
 
 /// The screen and the window can differ in size for a moment while the window is resized.
@@ -128,6 +164,8 @@ priv fn columns_shown(p: Painter, t: larp.core.Terminal) -> u64 {
 
 priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<larp.core.Cursor> {
     let at = t.cursor()
+    // In a view that is scrolled back the cursor is further down.
+    at.row = at.row + t.scrolled()
     if !t.is_cursor_visible() || at.row >= rows_shown(p, t) || at.column >= columns_shown(p, t) {
         return .None
     }

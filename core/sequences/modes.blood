@@ -37,6 +37,7 @@ priv fn set_private_modes(mut t: Terminal, on: bool) {
 /// own saved cursor.
 priv fn show_screen(mut t: Terminal, alternate: bool) {
     if t.is_alternate == alternate { return }
+    let _ = t.show_newest()
     t.is_alternate = alternate
     std.mem.swap(mut t.grid, mut t.hidden_grid)
     std.mem.swap(mut t.saved, mut t.hidden_saved)

@@ -1,0 +1,52 @@
+// Looking back at rows that left the screen. The view has the size of the screen and can move up
+// into the history. What programs print goes on below it.
+namespace larp.core
+
+/// How many rows the view is above its usual place. Zero while it shows the screen.
+pub fn Terminal.scrolled(t: Terminal) -> u64 { t.scrolled }
+
+/// How many rows there are to look at above the screen.
+pub fn Terminal.history_length(t: Terminal) -> u64 { t.grid.history.starts.len() }
+
+/// Moves the view up, or down for a negative number, as far as there are rows. False if it did not
+/// move.
+pub fn Terminal.scroll_view(mut t: Terminal, rows: i64) -> bool {
+    let limit = t.history_length().to_i64()
+    let new = std.num.clamp(t.scrolled.to_i64() + std.num.clamp(rows, -limit, limit), 0, limit)
+    show_from(mut t, new.to_u64())
+}
+
+/// Shows the screen again.
+pub fn Terminal.show_newest(mut t: Terminal) -> bool { show_from(mut t, 0) }
+
+priv fn show_from(mut t: Terminal, scrolled: u64) -> bool {
+    if scrolled == t.scrolled { return false }
+    t.scrolled = scrolled
+    mark_view_changed(mut t)
+    true
+}
+
+priv fn mark_view_changed(mut t: Terminal) { t.is_view_changed = true }
+
+/// To be called after rows went to the history: the view stays on the rows it shows. Once the
+/// oldest rows are dropped, those under the view may be among them, and it has to move.
+priv fn follow_history(mut t: Terminal, added: u64) {
+    if t.scrolled == 0 { return }
+    let wanted = t.scrolled + added
+    t.scrolled = std.num.min(wanted, t.history_length())
+    if t.scrolled < wanted { mark_view_changed(mut t) }
+}
+
+/// Where a row of the view starts in the cells of the grid.
+@inline
+priv fn view_start(t: Terminal, row: u64) -> u64 {
+    if t.scrolled == 0 { return t.grid.starts[row] }
+    row_start(t.grid, t.history_length() - t.scrolled + row)
+}
+
+/// Forgets all rows above the screen.
+priv fn forget_history(mut t: Terminal) {
+    drop_history(mut t.grid)
+    drop_history(mut t.hidden_grid)
+    let _ = t.show_newest()
+}

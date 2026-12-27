@@ -44,6 +44,8 @@ waits longer than that.
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
 | `grid.blood` | Cells of one screen and its history: erase, insert, delete, scroll |
+| `history.blood` | The view into the history, and emptying it |
+| `shortcuts.blood` | Keys that LARP acts on itself |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
 | `keys.blood` | What a program receives for a key |
 | `cell.blood`, `style.blood` | A cell in 8 bytes; the table of styles that cells refer to |
@@ -59,6 +61,9 @@ What to know before changing it:
 - **Scrolling moves row numbers, not cells.** Always find a row through `starts`. Rows that leave the main
   screen stay where they are in memory; only their number moves to `History`. So a history costs no
   throughput (`bench_s007_text_with_history`).
+- **The view** (`history.blood`) is `scrolled` rows above the screen. `cell`, `is_wrapped` and `is_changed`
+  answer for the view, `cursor` for the screen. While someone looks back, new rows only change `scrolled`,
+  so nothing has to be drawn. The alternate screen has no history.
 - **Style numbers are temporary.** When the table is full, `drop_unused_styles` gives the styles still in
   use new numbers. It looks at both screens and then at the history, newest rows first, until half of the
   table is in use. Whatever stores cells elsewhere later has to be included there.
@@ -89,6 +94,7 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `wayland.blood`, `vendor/` | Calls, request numbers and tables of the protocols |
 | `events.blood` | How events get from C to Blood |
 | `keyboard.blood` | Key numbers to characters with xkbcommon; dead keys; repetition |
+| `pointer.blood` | Wheel and touchpad: collects what belongs together |
 | `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
 | `waiting.blood` | `epoll` |
 | `headless.blood` | A private KWin without a display and hands that press its keys, for tests and measurements |

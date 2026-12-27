@@ -1,0 +1,125 @@
+namespace larp.core
+
+/// The first character of every row of the view.
+priv fn view_of_rows(t: Terminal) -> str {
+    let line = std.bytes.Bytes.new()
+    for row in 0..t.rows() { push_utf8(mut line, t.cell(row, 0).character()) }
+    line.to_str() ?? "?"
+}
+
+/// The letters a to j, one in each row.
+priv fn letters(rows: u64, limit: u64) -> Terminal {
+    let t = Terminal.with_history(5, rows, limit)
+    t.feed(std.bytes.of_str("a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj"))
+    t
+}
+
+test "S007 the view moves through the history and stops at both ends" {
+    let t = letters(3, 50)
+    assert view_of_rows(t) == "hij"
+    assert t.scroll_view(2)
+    assert view_of_rows(t) == "fgh" && t.scrolled() == 2
+    assert t.scroll_view(100)
+    assert view_of_rows(t) == "abc" && t.scrolled() == 7
+    assert !t.scroll_view(1)
+    assert t.scroll_view(-1)
+    assert view_of_rows(t) == "bcd"
+    assert t.scroll_view(-100) && !t.scroll_view(-1)
+    assert t.scroll_view(3) && t.show_newest() && !t.show_newest()
+    assert view_of_rows(t) == "hij"
+}
+
+test "S007 the view stays on its rows while new ones arrive" {
+    let t = letters(3, 50)
+    let _ = t.scroll_view(4)
+    t.clear_changes()
+    t.feed(std.bytes.of_str("\r\nk\r\nl"))
+    assert view_of_rows(t) == "def" && t.scrolled() == 6
+    // Nothing of the view changed, so nothing of it has to be drawn.
+    for row in 0..3u64 { assert !t.is_changed(row) }
+}
+
+test "S007 the view moves on when its rows are dropped" {
+    let t = letters(3, 7)
+    let _ = t.scroll_view(7)
+    assert view_of_rows(t) == "abc"
+    t.clear_changes()
+    t.feed(std.bytes.of_str("\r\nk\r\nl"))
+    assert view_of_rows(t) == "cde"
+    assert t.is_changed(0)
+}
+
+test "S007 changes on the screen show where the view shows the screen" {
+    let t = letters(3, 50)
+    let _ = t.scroll_view(1)
+    t.clear_changes()
+    t.feed(std.bytes.of_str("\x1b[HX"))
+    assert view_of_rows(t) == "gXi"
+    assert !t.is_changed(0) && t.is_changed(1) && !t.is_changed(2)
+}
+
+test "S007 the view keeps its first row when the text is wrapped anew" {
+    let t = letters(3, 50)
+    let _ = t.scroll_view(5)
+    t.resize(9, 3)
+    assert view_of_rows(t) == "cde"
+    t.resize(9, 5)
+    assert view_of_rows(t) == "cdefg"
+}
+
+test "S007 a program can empty the history" {
+    let t = letters(3, 50)
+    let _ = t.scroll_view(5)
+    t.feed(std.bytes.of_str("\x1b[3J"))
+    check_state(t)
+    assert t.history_length() == 0 && t.scrolled() == 0
+    assert_screen(t, "h\ni\nj", 2, 1)
+    t.feed(std.bytes.of_str("\r\nk"))
+    check_state(t)
+    assert lines_of(t) == ["h", "i", "j", "k"]
+}
+
+test "S007 the alternate screen has no history to look at" {
+    let t = letters(3, 50)
+    let _ = t.scroll_view(5)
+    t.feed(std.bytes.of_str("\x1b[?1049h"))
+    assert t.scrolled() == 0 && !t.scroll_view(3)
+    t.feed(std.bytes.of_str("\x1b[?1049l"))
+    assert view_of_rows(t) == "hij"
+}
+
+test "S007 the wheel sends cursor keys to a program on the alternate screen" {
+    let t = Terminal.new(10, 5)
+    let out = std.bytes.Bytes.new()
+    t.encode_wheel(2, mut out)
+    t.encode_wheel(-1, mut out)
+    t.feed(std.bytes.of_str("\x1b[?1h"))
+    t.encode_wheel(1, mut out)
+    assert (out.to_str() ?? "") == "\x1b[A\x1b[A\x1b[B\x1bOA"
+    out.clear()
+    t.encode_wheel(-1000000, mut out)
+    assert out.len() == 15
+}
+
+test "S007 Shift with Page Up and Page Down belongs to LARP except on the alternate screen" {
+    let t = Terminal.new(10, 5)
+    let up = KeyPress { key: .PageUp, modifiers: SHIFT }
+    assert t.action_for(up) == Option.Some(Action.PageUp)
+    assert t.action_for(KeyPress { key: .PageDown, modifiers: SHIFT }) is .Some(.PageDown)
+    assert t.action_for(KeyPress { key: .PageUp }).is_none()
+    assert t.action_for(KeyPress { key: .PageUp, modifiers: Modifiers { shift: true, ctrl: true } })
+        .is_none()
+    t.feed(std.bytes.of_str("\x1b[?1049h"))
+    assert t.action_for(up).is_none()
+}
+
+test "S007 the oldest rows are dropped at the limit and memory stops growing" {
+    let t = Terminal.with_history(20, 5, 100)
+    let line = std.bytes.of_str("some text\r\n")
+    for _ in 0..200 { t.feed(line) }
+    let cells = t.grid.cells.len()
+    let before = std.perf.heap_allocs()
+    for _ in 0..1000 { t.feed(line) }
+    assert std.perf.heap_allocs() == before
+    assert t.history_length() == 100 && t.grid.cells.len() == cells
+}

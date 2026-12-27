@@ -92,6 +92,13 @@ priv fn report(binary: str) -> u8
     }
     print("\nOther terminals, for comparison: start to first frame, private memory")?
     compare_with_others(c, program)?
+    print("\nPrivate memory of LARP with much output")?
+    for rows in [10000u64, 100000] {
+        let command = [program[0].clone(), "-e", "sh", "-c", "seq $rows; exec sleep 60"]
+        if time_start(c, "warm", command, true) is .Some(start) {
+            print("  ${padded("after $rows rows", 46)}${start.memory / 1024} MB")?
+        }
+    }
     larp.platform.stop_compositor(move c)?
     if failed { print("\nA limit is exceeded or a measurement is missing.")? }
     if failed { 1 } else { 0 }

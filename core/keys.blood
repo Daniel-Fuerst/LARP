@@ -62,6 +62,15 @@ pub fn Terminal.encode_key(t: Terminal, press: KeyPress, mut out: std.bytes.Byte
     }
 }
 
+/// What turning the wheel sends to a program on the alternate screen, which has no history: cursor
+/// keys, so that programs such as `less` scroll. Positive is up.
+pub fn Terminal.encode_wheel(t: Terminal, rows: i64, mut out: std.bytes.Bytes) {
+    let key: Key = if rows > 0 { .Up } else { .Down }
+    for _ in 0..std.num.min(rows.abs().to_u64(), t.rows) {
+        t.encode_key(KeyPress { key }, mut out)
+    }
+}
+
 priv const ESCAPE_BYTE: u8 = 0x1b
 
 priv fn encode_character(character: u32, m: Modifiers, mut out: std.bytes.Bytes) {

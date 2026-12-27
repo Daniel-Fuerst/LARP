@@ -1,0 +1,20 @@
+// Keys that LARP acts on itself instead of sending them to the program.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    /// Look at rows further up or down, by screens.
+    PageUp, PageDown
+}
+
+/// The action for a key, if it has one at the moment.
+pub fn Terminal.action_for(t: Terminal, press: KeyPress) -> Option<Action> {
+    let m = press.modifiers
+    let only_shift = m.shift && !m.alt && !m.ctrl
+    match press.key {
+        // The alternate screen has no history, so its program gets the key.
+        .PageUp => if only_shift && !t.is_alternate { .Some(.PageUp) } else { .None }
+        .PageDown => if only_shift && !t.is_alternate { .Some(.PageDown) } else { .None }
+        _ => .None
+    }
+}

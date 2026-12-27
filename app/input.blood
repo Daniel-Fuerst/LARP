@@ -1,0 +1,40 @@
+// What keys, wheel and touchpad do.
+namespace larp.app
+
+priv fn press_key(mut s: Session, press: larp.core.KeyPress) needs { larp.platform.Desktop } {
+    if s.terminal.action_for(press) is .Some(action) {
+        run_action(mut s, action)
+        return
+    }
+    s.input.clear()
+    s.terminal.encode_key(press, mut s.input)
+    if s.input.is_empty() { return }
+    // Whoever types wants to see where.
+    let _ = s.terminal.show_newest()
+    let _ = s.shell.send(s.input)
+}
+
+priv fn run_action(mut s: Session, action: larp.core.Action) {
+    let page = s.terminal.rows().to_i64()
+    let _ = match action {
+        .PageUp => s.terminal.scroll_view(page)
+        .PageDown => s.terminal.scroll_view(-page)
+    }
+}
+
+/// `rows` may be a part of a row. Parts add up until they make a whole one. Up is positive.
+priv fn scroll(mut s: Session, rows: f64) needs { larp.platform.Desktop } {
+    // Turning round starts over, or the first movement would seem to be ignored.
+    if s.part_of_row * rows < 0.0 { s.part_of_row = 0.0 }
+    let sum = std.num.clamp(s.part_of_row + rows, -100000.0, 100000.0)
+    let whole = sum.trunc()
+    s.part_of_row = sum - whole
+    if whole == 0.0 { return }
+    if s.terminal.is_on_alternate_screen() {
+        s.input.clear()
+        s.terminal.encode_wheel(whole.to_i64(), mut s.input)
+        let _ = s.shell.send(s.input)
+    } else {
+        let _ = s.terminal.scroll_view(whole.to_i64())
+    }
+}

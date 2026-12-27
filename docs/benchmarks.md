@@ -74,6 +74,7 @@ catches single slowdowns, the target many small ones that add up. It is not chec
 |---|---|
 | `bench_s006_reflow_full_history`: 10,000 rows from 100 to 60 columns and back | 2.7 ms for both |
 | `bench_s007_text_with_history`: like `bench_s001_plain_text` with 10,000 rows of history | 1,075 MB/s |
+| `bench_s007_look_through_history`: one step of the wheel, in a window of 1920x1080 | 0.69 ms |
 
 ## Drawing (S003)
 

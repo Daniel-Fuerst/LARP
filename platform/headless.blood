@@ -69,7 +69,9 @@ pub fn change_scale(c: Compositor, scale: str) -> bool needs { Native, std.sys.E
 pub fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { std.sys.IoError } {
     let Compositor { terminal, process, watcher, folder, .. } = move c
     let shell = Shell { terminal, process, watcher, unsent: [], sent: 0 }
-    shell.close()
+    // By force, because it takes long to end otherwise and writes files until then, also into the
+    // folder that is removed next.
+    shell.end_by_force()
     std.sys.Fs.remove_tree(folder)?
 }
 
@@ -78,6 +80,8 @@ pub fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { 
 pub struct Hands { priv display: u64, priv input: u64 }
 
 priv const FAKE_INPUT_AUTHENTICATE: u32 = 0
+priv const FAKE_INPUT_AXIS: u32 = 3
+priv const FAKE_INPUT_MOVE_TO: u32 = 9
 priv const FAKE_INPUT_KEY: u32 = 10
 
 pub fn lend_hands(c: Compositor) -> Option<Hands> needs { Native, Wayland } {
@@ -109,6 +113,18 @@ pub fn lend_hands(c: Compositor) -> Option<Hands> needs { Native, Wayland } {
 /// Presses or lets go of a key, by its number in the kernel.
 pub fn Hands.key(h: Hands, code: u32, is_down: bool) needs { Wayland } {
     send(h.input, FAKE_INPUT_KEY, [code.to_u64(), if is_down { 1 } else { 0 }])
+    let _ = Wayland.wl_display_flush(h.display)
+}
+
+/// Moves the mouse to a place on the display, in logical pixels.
+pub fn Hands.move_to(h: Hands, x: i32, y: i32) needs { Wayland } {
+    send(h.input, FAKE_INPUT_MOVE_TO, [signed(x * 256), signed(y * 256)])
+    let _ = Wayland.wl_display_flush(h.display)
+}
+
+/// Turns the wheel. Down is positive, and 15 is one notch.
+pub fn Hands.turn_wheel(h: Hands, way: i32) needs { Wayland } {
+    send(h.input, FAKE_INPUT_AXIS, [0, signed(way * 256)])
     let _ = Wayland.wl_display_flush(h.display)
 }
 
