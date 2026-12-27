@@ -1,6 +1,6 @@
 # S013: Bold, italic, underlines and line drawing
 
-- **Status:** Confirmed · **Order:** 14 · **Depends on:** S008
+- **Status:** In review · **Order:** 14 · **Depends on:** S008
 
 ## Story
 
@@ -31,3 +31,8 @@ As a user, I want text styles and frames to look right, so that programs are ple
 
 - Frames and blocks are drawn by LARP, not taken from the font.
 - Theme values: thickness and position of underline and strike-through, strength of dim text.
+- LARP draws U+2500 to U+259F and the Powerline symbols U+E0B0 to U+E0B4 and U+E0B6. Others come from the font.
+- If a font has no bold or italic file, its letters are made thicker or slanted.
+- Every underline moves up as far as needed to stay in its row. The colour is that of the text unless the
+  program chose one.
+- Blinking text (SGR 5) does not blink. Nothing in the brief asks for it, and it would keep an idle window busy.

@@ -10,4 +10,6 @@ Ideas and open points that are not stories yet. A refined entry becomes a story 
 - Follow the desktop's light or dark mode; needs D-Bus or another way to learn it (ADR 0005).
 - Desktop file, icon and an Arch package.
 - A theme that builds on `larp-light` or another theme, for example with `base = "larp-light"`.
+- Blinking text (SGR 5), perhaps as a setting. Found during S013.
+- Swapping bold and brighter colours, as some themes for other terminals expect. Found during S013.
 - Settings for the size of a new window and for the rows that one notch of the wheel moves.

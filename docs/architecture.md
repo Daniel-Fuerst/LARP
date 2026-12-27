@@ -96,6 +96,10 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 - **Everything visible comes from `Theme`.** A new element needs values there and in
   [theming.md](theming.md). Colours of the text come from the terminal, because programs can change them;
   sizes and LARP's own elements come from the painter's theme.
+- **The key of an image** (`glyph_key`) is the character with a bit for bold and one for italic.
+- **Frames and blocks** (`frames.blood`) never come from the font. Every line starts at `middle`, so
+  neighbours meet at every size; a test compares all of them. Underlines (`text_lines.blood`) are images as
+  large as a cell that are laid over the text.
 - **Cursor shapes** are functions of their own in `cursor_shapes.blood`. A new one is a line in `draw_cursor`
   and a name in `core/cursor_look.blood`.
 - **`blend_image`** only knows the memory it works on, not `Painter`. That made drawing 10 % faster.
@@ -123,7 +127,7 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `pointer.blood` | Wheel and touchpad: collects what belongs together. Tells the compositor the pointer's shape |
 | `clipboard.blood` | Both clipboards. Text moves through pipes a part at a time, so a slow program never blocks |
 | `files.blood` | Finds, reads and watches the files of the user |
-| `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
+| `font.blood`, `font_cache.blood` | Characters from FreeType, bold and italic from their first use on; which file fontconfig chose |
 | `waiting.blood` | `epoll` |
 | `headless.blood` | A private KWin without a display and hands that press its keys, for tests and measurements |
 

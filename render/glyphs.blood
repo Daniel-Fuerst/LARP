@@ -2,6 +2,23 @@
 // of it the character covers.
 namespace larp.render
 
+/// A character with the font style it is drawn in, as one number: the bits from 21 on say bold and
+/// italic.
+priv const KEY_BOLD: u32 = 1u32 << 21
+priv const KEY_ITALIC: u32 = 1u32 << 22
+priv const KEY_CHARACTER: u32 = KEY_BOLD - 1
+
+@inline(always)
+priv fn glyph_key(cell: larp.core.Cell, style: larp.core.Style) -> u32 {
+    let key = cell.character()
+    if style.bold { key = key | KEY_BOLD }
+    if style.italic { key = key | KEY_ITALIC }
+    key
+}
+
+@inline(always)
+priv fn is_space(key: u32) -> bool { key & KEY_CHARACTER == ' ' }
+
 @derive(Copy)
 priv struct Glyph { start: u64, cells: u64 }
 
@@ -10,7 +27,7 @@ priv struct GlyphCache {
     cell_height: u64
     masks: Vec<u8>
     glyphs: Vec<Glyph>
-    /// The glyph of each ASCII character plus one, or zero. Most text is ASCII.
+    /// The glyph of each ASCII character plus one, or zero, for each style. Most text is ASCII.
     ascii: Vec<u32>
     others: Map<u32, u32>
 }
@@ -21,15 +38,18 @@ priv const MAX_MASK_BYTES: u64 = 16777216
 
 priv fn new_glyph_cache(cell_width: u64, cell_height: u64) -> GlyphCache {
     GlyphCache {
-        cell_width, cell_height, masks: [], glyphs: [], ascii: Vec.filled<u32>(128, 0)
+        cell_width, cell_height, masks: [], glyphs: [], ascii: Vec.filled<u32>(512, 0)
         others: Map.new<u32, u32>()
     }
 }
 
 @inline(always)
+priv fn ascii_place(key: u32) -> u64 { ((key >> 21 << 7) | (key & 127)).to_u64() }
+
+@inline(always)
 priv fn find_glyph(c: GlyphCache, key: u32) -> Option<Glyph> {
-    if key < 128 {
-        let number = c.ascii[key.to_u64()]
+    if key & KEY_CHARACTER < 128 {
+        let number = c.ascii[ascii_place(key)]
         return if number == 0 { .None } else { .Some(c.glyphs[number.to_u64() - 1]) }
     }
     if c.others.get_view(key) is .Some(number) { .Some(c.glyphs[number.to_u64()]) } else { .None }
@@ -41,8 +61,8 @@ priv fn enter_glyph(mut c: GlyphCache, key: u32, cells: u64, mask: [u8]) {
     let glyph = Glyph { start: c.masks.len(), cells }
     for value in mask[0..cells * c.cell_width * c.cell_height] { c.masks.push(value) }
     c.glyphs.push(glyph)
-    if key < 128 {
-        c.ascii[key.to_u64()] = c.glyphs.len().to_u32()
+    if key & KEY_CHARACTER < 128 {
+        c.ascii[ascii_place(key)] = c.glyphs.len().to_u32()
     } else {
         c.others.insert(key, c.glyphs.len().to_u32() - 1)
     }

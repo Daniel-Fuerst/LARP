@@ -1,0 +1,111 @@
+namespace larp.render
+
+/// A row of one style, in cells of 8x12 pixels, whose letters are all empty, so that only the lines
+/// show. The first row is above, the last one below, and both have to stay empty.
+priv fn line_picture(sgr: str, thickness: u64) -> Vec<str> {
+    let t = terminal_with(2, 3, "\u{1b}[?25l\r\n\u{1b}[${sgr}m  ")
+    let theme = test_theme()
+    theme.underline_thickness = thickness
+    theme.underline_position = 25
+    theme.strike_position = 50
+    let p = Painter.new(Layout {
+        width: 16, height: 36, cell_width: 8, cell_height: 12, padding: 0, baseline: 8
+    }, move theme)
+    assert draw_with_test_font(mut p, mut t)
+    let names = [(0x000000u32, "."), (0xffffffu32, "#"), (0xff0000u32, "R")]
+    let lines = picture_of(p, names)
+    for i in 0..12u64 { assert lines[i] == lines[0] && lines[24 + i] == lines[0] }
+    lines[12..24].to_vec()
+}
+
+/// The numbers of the lines that are not empty.
+priv fn used_lines(picture: Vec<str>) -> Vec<u64> {
+    [i for i in 0..picture.len() if picture[i] != "................"]
+}
+
+test "S013 underlines of every kind stay in their row and go on across cells" {
+    let single = line_picture("4", 1)
+    assert used_lines(single) == [10u64] && single[10] == "################"
+    let double = line_picture("4:2", 1)
+    // It moved up a little, because it needs three lines.
+    assert used_lines(double) == [9u64, 11] && double[9] == "################"
+    assert line_picture("4:4", 1)[10] == "#.#.#.#.#.#.#.#."
+    assert line_picture("4:4", 2)[10] == "##..##..##..##.."
+    assert line_picture("4:5", 1)[10] == "#####...#####..."
+    let curly = line_picture("4:3", 1)
+    assert used_lines(curly) == [9u64, 10, 11]
+    // Every column is covered somewhere, and both cells look the same.
+    for x in 0..16u64 {
+        assert curly[9].byte(x) != '.' || curly[10].byte(x) != '.' || curly[11].byte(x) != '.'
+    }
+    for y in 9..12u64 { assert curly[y][0..8] == curly[y][8..16] }
+    // Thick ones stay in the row, too.
+    for kind in ["4", "4:2", "4:3", "4:4", "4:5"] { let _ = line_picture(kind, 20) }
+}
+
+test "S013 a line through the text, and an underline in its own colour" {
+    assert used_lines(line_picture("9", 1)) == [4u64]
+    let both = line_picture("4;9;58;2;255;0;0", 1)
+    assert both[4] == "################" && both[10] == "RRRRRRRRRRRRRRRR"
+}
+
+/// The upper left cell with an A in this style.
+priv fn letter_picture(sgr: str) -> str {
+    let t = terminal_with(1, 1, "\u{1b}[?25l\u{1b}[${sgr}mA")
+    let theme = test_theme()
+    theme.dim_strength = 50
+    let p = Painter.new(test_painter(1, 1).layout(), move theme)
+    assert draw_with_test_font(mut p, mut t)
+    let names = [(0x000000u32, "."), (0xffffffu32, "#"), (0x7f7f7fu32, "d")]
+    let lines = picture_of(p, names)
+    std.text.join([line[1..5].clone() for line in lines[1..6]], " ")
+}
+
+test "S013 dim, inverse and hidden text" {
+    assert letter_picture("0") == ".#.. #.#. ###. #.#. ...."
+    assert letter_picture("7") == "#.## .#.# ...# .#.# ####"
+    assert letter_picture("8") == ".... .... .... .... ...."
+    assert letter_picture("2") == ".d.. d.d. ddd. d.d. ...."
+    // The lines of hidden text would show where it is.
+    assert letter_picture("8;4;9") == ".... .... .... .... ...."
+    assert letter_picture("7;8") == "#### #### #### #### ####"
+}
+
+test "S013 bold and italic are images of their own" {
+    let t = terminal_with(5, 1, "A\u{1b}[1mA\u{1b}[3mA\u{1b}[22mA ")
+    let p = test_painter(5, 1)
+    let styles = [
+        (glyph.character, glyph.style.bold, glyph.style.italic) for glyph in p.find_missing(t)
+    ]
+    assert styles[0] == (0x41u32, false, false) && styles[1] == (0x41u32, true, false)
+    assert styles[2] == (0x41u32, true, true) && styles[3] == (0x41u32, false, true)
+    assert styles.len() == 4
+    // A frame needs nothing from outside, in any style.
+    let u = terminal_with(4, 1, "\u{1b}[1m\u{2500}\u{1b}[3m\u{2588}")
+    let q = test_painter(4, 1)
+    assert q.find_missing(u).is_empty()
+}
+
+priv fn covered_pixels(p: Painter) -> u64 {
+    let count: u64 = 0
+    for pixel in p.pixels() { if pixel != 0 { count = count + 1 } }
+    count
+}
+
+test "S013 another thickness or scale renews lines and frames" {
+    let t = terminal_with(1, 1, "\u{1b}[?25l\u{2500}")
+    let layout = Layout {
+        width: 4, height: 9, cell_width: 4, cell_height: 9, padding: 0, baseline: 7
+    }
+    let p = Painter.new(layout, test_theme())
+    assert draw_with_test_font(mut p, mut t)
+    assert covered_pixels(p) == 4
+    p.set_layout(Layout { scale: 360, ..layout })
+    assert draw_with_test_font(mut p, mut t)
+    assert covered_pixels(p) == 12
+    let theme = test_theme()
+    theme.frame_thickness = 3
+    p.use_theme(move theme)
+    assert draw_with_test_font(mut p, mut t)
+    assert covered_pixels(p) == 36
+}

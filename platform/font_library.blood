@@ -11,6 +11,9 @@ pub extern service FontLibrary {
         face: u64, width: i64, height: i64, horizontal_dpi: u32, vertical_dpi: u32
     ) -> i32 = "FT_Set_Char_Size"
     fn FT_Get_Char_Index(face: u64, character: u64) -> u32 = "FT_Get_Char_Index"
+    fn FT_Render_Glyph(slot: u64, mode: i32) -> i32 = "FT_Render_Glyph"
+    fn FT_GlyphSlot_Embolden(slot: u64) = "FT_GlyphSlot_Embolden"
+    fn FT_GlyphSlot_Oblique(slot: u64) = "FT_GlyphSlot_Oblique"
     fn FT_Load_Glyph(face: u64, glyph: u32, flags: i32) -> i32 = "FT_Load_Glyph"
 
     fn FcPatternCreate() -> u64 = "FcPatternCreate"
@@ -58,6 +61,12 @@ priv struct CImage {
     left: i32, top: i32
 }
 priv const GLYPH_IMAGE_AT: u64 = 152
+
+/// Of `FT_Face`: a number whose first bit says italic and whose second says bold.
+priv const FACE_STYLE_AT: u64 = 24
+priv const FACE_IS_ITALIC: i64 = 1
+priv const FACE_IS_BOLD: i64 = 2
+priv const FT_RENDER_MODE_LIGHT: i32 = 1
 
 priv const FT_LOAD_DEFAULT: i32 = 0
 priv const FT_LOAD_RENDER: i32 = 4

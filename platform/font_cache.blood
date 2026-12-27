@@ -5,7 +5,11 @@ namespace larp.platform
 /// The file for a font name, from the cache if nothing changed since.
 pub fn font_file(family: str) -> FontFile
     needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } fails { FontError } {
-    let path = cache_path("font")
+    // One entry for each form, so that a bold letter does not push out the usual font.
+    let name = if family.ends_with(":bold:italic") { "font-bold-italic" }
+        else if family.ends_with(":bold") { "font-bold" }
+        else if family.ends_with(":italic") { "font-italic" } else { "font" }
+    let path = cache_path(name)
     let key = cache_key(family)
     if remembered_file(path, key) is .Some(file) { return file }
     let file = find_font(family)?

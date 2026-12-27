@@ -19,7 +19,11 @@ priv fn draw_cursor(mut p: Painter, t: larp.core.Terminal, at: ShownCursor) {
     let colour = t.cursor_colour()
     match at.shape {
         // The text is drawn again in its own colour.
-        .Block => paint_cell(mut p, cell, at.row, column, p.theme.cursor_text, colour)
+        .Block => {
+            let text = p.theme.cursor_text
+            let colours = CellColours { text, background: colour, under: text }
+            draw_in(mut p, t.style_of(cell), cell, at.row, column, colours)
+        }
         .Beam => draw_beam(mut p, area, colour)
         .Underline => draw_underline(mut p, area, colour)
         .Hollow => draw_hollow(mut p, area, colour)

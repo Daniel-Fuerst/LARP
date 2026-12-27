@@ -25,7 +25,7 @@ priv fn shade(sign: u8) -> u8 { if sign == '#' { 255 } else if sign == '+' { 128
 /// Draws like the program does, with the test font. Gives what `draw` gives.
 priv fn draw_with_test_font(mut p: Painter, mut t: larp.core.Terminal) -> bool {
     let missing = p.find_missing(t).to_vec()
-    for glyph in missing { p.add_glyph(glyph, test_mask(glyph.key)) }
+    for glyph in missing { p.add_glyph(glyph, test_mask(glyph.character)) }
     let has_drawn = p.draw(t)
     t.clear_changes()
     has_drawn

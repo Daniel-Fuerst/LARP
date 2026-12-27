@@ -7,21 +7,21 @@ priv fn share_covered(mask: [u8]) -> u64 {
 }
 
 test "S003 a font of the system is found and draws letters" {
-    provide { System, FontLibrary, std.Unsafe } {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
         let file = find_font("monospace")?
         assert file.path.starts_with("/")
-        let font = open_font(file, 16.0)?
+        let font = open_font(file, "", 16.0)?
         let cell = font.cell()
         assert cell.width >= 7 && cell.width <= 12
         assert cell.height >= 16 && cell.height <= 28
         assert cell.baseline > cell.height / 2 && cell.baseline < cell.height
         assert font.has(0x4d)
         let mask = Vec.filled<u8>(cell.width * cell.height, 7)
-        font.draw(0x4d, 1, mut mask)
+        font.draw(0x4d, larp.core.FontStyle {}, 1, mut mask)
         assert share_covered(mask) > 10 && share_covered(mask) < 60
         // Nothing below the line the letter stands on, and nothing left over from before.
         assert share_covered(mask[cell.baseline * cell.width..mask.len()]) == 0
-        font.draw(0x20, 1, mut mask)
+        font.draw(0x20, larp.core.FontStyle {}, 1, mut mask)
         assert share_covered(mask) == 0
         font.close()
     }
@@ -30,10 +30,10 @@ test "S003 a font of the system is found and draws letters" {
 test "S003 a font size with a fraction gives cells of whole pixels" {
     provide { System, FontLibrary, std.Unsafe } {
         let file = find_font("monospace")?
-        let small = open_font(file, 16.0)?
+        let small = open_font(file, "", 16.0)?
         let height = small.cell().height
         small.close()
-        let large = open_font(file, 18.7)?
+        let large = open_font(file, "", 18.7)?
         assert large.cell().height > height
         large.close()
     }
@@ -42,10 +42,51 @@ test "S003 a font size with a fraction gives cells of whole pixels" {
 test "S003 a font file that cannot be read gives a clear error" {
     provide { System, FontLibrary, std.Unsafe } {
         let message = try {
-            let font = open_font(FontFile { path: "/no/font.ttf", index: 0 }, 16.0)?
+            let font = open_font(FontFile { path: "/no/font.ttf", index: 0 }, "", 16.0)?
             font.close()
             "opened"
         } catch { FontError { message } => message }
         assert message == "cannot read the font file /no/font.ttf"
+    }
+}
+
+/// How much of the cell each style of the letter covers.
+priv fn covered_by_styles(mut f: Font) -> Vec<Vec<u8>>
+    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } {
+    let cell = f.cell()
+    let images: Vec<Vec<u8>> = []
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mask = Vec.filled<u8>(cell.width * cell.height, 0)
+        f.draw('H', larp.core.FontStyle { bold, italic }, 1, mut mask)
+        images.push(mask)
+    }
+    images
+}
+
+test "S013 bold and italic files are only loaded when they are needed" {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
+        let font = open_font(find_font("monospace")?, "monospace", 20.0)?
+        let mask = Vec.filled<u8>(font.cell().width * font.cell().height, 0)
+        font.draw('H', larp.core.FontStyle {}, 1, mut mask)
+        assert font.styled == [0u64; 3]
+        font.draw('H', larp.core.FontStyle { bold: true }, 1, mut mask)
+        assert font.styled[0] != 0 && font.styled[1] == 0 && font.styled[2] == 0
+        let images = covered_by_styles(mut font)
+        font.close()
+        assert share_covered(images[1]) > share_covered(images[0])
+        for i in 1..4u64 { for n in 0..i { assert images[i] != images[n] } }
+    }
+}
+
+test "S013 without a bold or italic file the letters are made so" {
+    provide { System, FontLibrary, std.Unsafe, std.sys.Host } {
+        let file = find_font("monospace")?
+        let font = open_font(file, "monospace", 20.0)?
+        // As if fontconfig had found nothing better than the usual file.
+        font.styled = [font.face; 3]
+        let images = covered_by_styles(mut font)
+        font.close()
+        assert share_covered(images[1]) > share_covered(images[0])
+        for i in 1..4u64 { for n in 0..i { assert images[i] != images[n] } }
     }
 }

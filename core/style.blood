@@ -37,6 +37,16 @@ pub fn Style.plain() -> Style {
     }
 }
 
+/// Drawing takes more than two colours and a character.
+@inline(always)
+pub fn Style.has_effects(s: Style) -> bool {
+    s.dim || s.inverse || s.hidden || s.struck || s.underline != .None
+}
+
+/// Which font of a family a text needs.
+@derive(Copy, Eq, Show)
+pub struct FontStyle { pub bold: bool = false, pub italic: bool = false }
+
 priv fn colour_bits(c: Colour) -> u64 {
     match c {
         .Default => 0

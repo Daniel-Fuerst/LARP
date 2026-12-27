@@ -1,0 +1,121 @@
+namespace larp.render
+
+priv fn sizes(width: u64, height: u64, light: u64) -> FrameSizes {
+    FrameSizes { width, height, light, heavy: light * 3 }
+}
+
+/// The image as lines: `#` for covered, `.` for not, `+` for a part.
+priv fn frame_picture(c: u32, s: FrameSizes) -> str {
+    let mask = frame_image(c, s) ?? []
+    let lines: Vec<str> = []
+    for y in 0..mask.len() / s.width {
+        let line: str = ""
+        for x in 0..s.width {
+            let value = mask[y * s.width + x]
+            line.push(if value == 255 { "#" } else if value == 0 { "." } else { "+" })
+        }
+        lines.push(line)
+    }
+    std.text.join(lines, " ")
+}
+
+priv const SMALL: FrameSizes = FrameSizes { width: 7, height: 7, light: 1, heavy: 3 }
+
+test "S013 lines, corners and crossings" {
+    assert frame_picture(0x2500, SMALL) == "....... ....... ....... ####### ....... ....... ......."
+    assert frame_picture(0x250c, SMALL) == "....... ....... ....... ...#### ...#... ...#... ...#..."
+    assert frame_picture(0x2518, SMALL) == "...#... ...#... ...#... ####... ....... ....... ......."
+    assert frame_picture(0x2501, SMALL) == "....... ....... ####### ####### ####### ....... ......."
+    // Heavy to the right and light down.
+    assert frame_picture(0x250d, SMALL) == "....... ....... ...#### ...#### ...#### ...#... ...#..."
+    assert frame_picture(0x2574, SMALL) == "....... ....... ....... ###.... ....... ....... ......."
+}
+
+test "S013 double lines meet without crossing the space between them" {
+    assert frame_picture(0x2550, SMALL) == "....... ....... ####### ....... ####### ....... ......."
+    assert frame_picture(0x2554, SMALL) == "....... ....... ..##### ..#.... ..#.### ..#.#.. ..#.#.."
+    assert frame_picture(0x255d, SMALL) == "..#.#.. ..#.#.. ###.#.. ....#.. #####.. ....... ......."
+    assert frame_picture(0x256c, SMALL) == "..#.#.. ..#.#.. ###.### ....... ###.### ..#.#.. ..#.#.."
+    assert frame_picture(0x2560, SMALL) == "..#.#.. ..#.#.. ..#.### ..#.... ..#.### ..#.#.. ..#.#.."
+    assert frame_picture(0x2566, SMALL) == "....... ....... ####### ....... ###.### ..#.#.. ..#.#.."
+    // With single lines.
+    assert frame_picture(0x255f, SMALL) == "..#.#.. ..#.#.. ..#.#.. ..#.### ..#.#.. ..#.#.. ..#.#.."
+    assert frame_picture(0x2564, SMALL) == "....... ....... ####### ....... ####### ...#... ...#..."
+    assert frame_picture(0x2552, SMALL) == "....... ....... ...#### ...#... ...#### ...#... ...#..."
+}
+
+/// The pixels along one edge.
+priv fn edge(c: u32, s: FrameSizes, side: str) -> Vec<u8> {
+    let mask = frame_image(c, s) ?? []
+    match side {
+        "left" => [mask[y * s.width] for y in 0..s.height]
+        "right" => [mask[y * s.width + s.width - 1] for y in 0..s.height]
+        "top" => mask[0..s.width].to_vec()
+        _ => mask[(s.height - 1) * s.width..s.height * s.width].to_vec()
+    }
+}
+
+test "S013 lines of neighbours meet exactly at every size" {
+    // The straight lines of each weight, across and down.
+    let across: [u32; 4] = [0x20, 0x2500, 0x2501, 0x2550]
+    let down: [u32; 4] = [0x20, 0x2502, 0x2503, 0x2551]
+    for (width, height, light) in [
+        (7u64, 15u64, 1u64), (8, 16, 1), (9, 20, 1), (11, 25, 1), (14, 31, 2), (18, 40, 2)
+        (27, 59, 3), (5, 9, 1), (60, 130, 6)
+    ] {
+        let s = sizes(width, height, light)
+        for i in 0u32..128 {
+            let arms = FRAME_ARMS[i.to_u64()]
+            if arms == 0 { continue }
+            for (shift, side, lines) in [
+                (0u8, "top", down), (2, "right", across), (4, "bottom", down), (6, "left", across)
+            ] {
+                let weight = arms >> shift & 3
+                if weight == 0 { continue }
+                assert edge(0x2500 + i, s, side) == edge(lines[weight.to_u64()], s, side)
+            }
+        }
+        // Round corners and diagonals continue, too.
+        assert edge(0x256d, s, "right") == edge(0x2500, s, "right")
+        assert edge(0x256d, s, "bottom") == edge(0x2502, s, "bottom")
+        assert edge(0x256f, s, "left") == edge(0x2500, s, "left")
+        assert edge(0x256f, s, "top") == edge(0x2502, s, "top")
+        // Blocks reach every edge.
+        for side in ["top", "right", "bottom", "left"] {
+            for value in edge(0x2588, s, side) { assert value == 255 }
+        }
+        assert edge(0xe0b0, s, "left")[height / 2] == 255
+    }
+}
+
+test "S013 halves and quarters fill a cell together" {
+    for (width, height) in [(7u64, 15u64), (8, 16), (9, 21)] {
+        let s = sizes(width, height, 1)
+        for (a, b) in [
+            (0x2580u32, 0x2584u32), (0x258c, 0x2590), (0x2598, 0x259f), (0x259d, 0x2599)
+            (0x2596, 0x259c), (0x2597, 0x259b), (0x259a, 0x259e)
+        ] {
+            let first = frame_image(a, s) ?? []
+            let second = frame_image(b, s) ?? []
+            for i in 0..width * height { assert first[i].to_u32() + second[i].to_u32() == 255 }
+        }
+    }
+    assert frame_picture(0x2582, sizes(2, 8, 1)) == ".. .. .. .. .. .. ## ##"
+    assert frame_picture(0x258a, sizes(8, 1, 1)) == "######.."
+    assert (frame_image(0x2592, SMALL) ?? []).all(|v| v == 128)
+}
+
+test "S013 every drawn character has an image and no other has" {
+    for (from, to) in [(0x2500u32, 0x25a0u32), (0xe0b0, 0xe0b5)] {
+        for c in from..to {
+            for s in [SMALL, sizes(1, 1, 1), sizes(3, 5, 4), sizes(9, 20, 1)] {
+                let image = frame_image(c, s) ?? []
+                assert image.len() == s.width * s.height
+            }
+            assert (frame_image(c, sizes(9, 20, 1)) ?? []).any(|v| v > 0)
+        }
+    }
+    for c in [0x41u32, 0x24ff, 0x25a0, 0xe0af, 0xe0b5, 0x4e00] {
+        assert frame_image(c, SMALL).is_none()
+    }
+}

@@ -14,6 +14,8 @@ pub struct Layout {
     pub cell_width: u64
     pub cell_height: u64
     pub padding: u64
+    /// From the top of a cell to the line that letters stand on.
+    pub baseline: u64
     /// Pixels for 120 logical pixels, for the sizes in the theme.
     pub scale: u64 = 120
 }
@@ -33,13 +35,19 @@ priv fn fitting(space: u64, padding: u64, cell: u64) -> u64 {
 
 /// A character without an image.
 @derive(Copy, Eq, Show)
-pub struct Missing { pub key: u32, pub cells: u64 }
+pub struct Missing {
+    priv key: u32
+    pub character: u32
+    pub style: larp.core.FontStyle
+    pub cells: u64
+}
 
 pub struct Painter {
     priv layout: Layout
     priv theme: larp.core.Theme
     priv pixels: Vec<u32>
     priv cache: GlyphCache
+    priv text_lines: TextLines
     priv missing: Vec<Missing>
     priv changed: Vec<Lines>
     /// Where the cursor is in the last frame.
@@ -60,7 +68,7 @@ pub struct Painter {
 
 pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
     Painter {
-        layout, theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
+        layout, text_lines: new_text_lines(layout, theme), theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
         cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
         cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None
         notice_text: "", notice: [], is_question: false
@@ -77,10 +85,13 @@ pub fn Painter.changed(p: Painter) -> [Lines] from { p } { p.changed }
 /// Changes the size. The images stay if the cells keep theirs.
 pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
     if layout == p.layout { return }
-    let has_same_cells = layout.cell_width == p.layout.cell_width
-        && layout.cell_height == p.layout.cell_height
-    if !has_same_cells { p.cache = new_glyph_cache(layout.cell_width, layout.cell_height) }
+    let old = p.layout
     p.layout = layout
+    // Lines have the scale of the display in them.
+    let has_same_images = layout.cell_width == old.cell_width
+        && layout.cell_height == old.cell_height && layout.scale == old.scale
+        && layout.baseline == old.baseline
+    if !has_same_images { forget_images(mut p) }
     p.pixels = Vec.filled<u32>(layout.width * layout.height, 0)
     lay_out_notice(mut p)
     p.is_all_changed = true
@@ -94,7 +105,15 @@ pub fn Painter.set_cursor(mut p: Painter, shape: Option<larp.core.CursorShape>) 
 /// Another theme. The colours of the text come from the terminal, see `Terminal.use_theme`.
 pub fn Painter.use_theme(mut p: Painter, move theme: larp.core.Theme) {
     p.theme = theme
+    // It says how thick lines are.
+    forget_images(mut p)
     p.is_all_changed = true
+}
+
+/// All images are drawn anew when they are needed.
+priv fn forget_images(mut p: Painter) {
+    p.cache = new_glyph_cache(p.layout.cell_width, p.layout.cell_height)
+    p.text_lines = new_text_lines(p.layout, p.theme)
 }
 
 /// Lists the characters that `draw` needs and that have no image yet. The caller supplies each
@@ -115,25 +134,45 @@ pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] 
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
         for column in 0..columns_shown(p, t) {
-            want_glyph(mut p, t.cell(row, column))
+            let cell = t.cell(row, column)
+            want_glyph(mut p, cell, glyph_key(cell, t.style_of(cell)))
         }
     }
     for i in 0..p.notice.len() {
-        for column in 0..p.notice[i].len() { want_glyph(mut p, p.notice[i][column]) }
+        for column in 0..p.notice[i].len() { 
+            let cell = p.notice[i][column]
+            want_glyph(mut p, cell, cell.character())
+        }
     }
     p.missing
 }
 
 /// Lists the character of a cell if it has no image.
 @inline(always)
-priv fn want_glyph(mut p: Painter, cell: larp.core.Cell) {
-    let key = cell.character()
-    if key == ' ' || cell.is_tail() || find_glyph(p.cache, key).is_some() { return }
-    let cells: u64 = if cell.is_wide() { 2 } else { 1 }
+priv fn want_glyph(mut p: Painter, cell: larp.core.Cell, key: u32) {
+    if is_space(key) || cell.is_tail() || find_glyph(p.cache, key).is_some() { return }
+    list_glyph(mut p, cell, key)
+}
+
+@inline(never)
+priv fn list_glyph(mut p: Painter, cell: larp.core.Cell, key: u32) {
+    let sizes = FrameSizes {
+        width: p.layout.cell_width, height: p.layout.cell_height
+        light: scaled(p.layout, p.theme.frame_thickness)
+        heavy: scaled(p.layout, p.theme.frame_heavy)
+    }
+    if frame_image(cell.character(), sizes) is .Some(image) {
+        enter_glyph(mut p.cache, key, 1, image)
+        return
+    }
+    let cells = cells_of(cell)
     // Entered at once, still empty, so that it is listed only once.
     let blank = Vec.filled<u8>(cells * p.layout.cell_width * p.layout.cell_height, 0)
     enter_glyph(mut p.cache, key, cells, blank)
-    p.missing.push(Missing { key, cells })
+    let style = larp.core.FontStyle {
+        bold: key & KEY_BOLD != 0, italic: key & KEY_ITALIC != 0
+    }
+    p.missing.push(Missing { key, character: cell.character(), style, cells })
 }
 
 /// Supplies an image: `cells` cells wide, one cell high, one byte per pixel, line by line.
@@ -249,30 +288,74 @@ priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) 
     let style = t.style_of(cell)
     let text = t.text_colour(style)
     let background = t.background_colour(style)
-    paint_cell(mut p, cell, row, column, text, background)
+    if style.has_effects() {
+        draw_effects(mut p, t, cell, row, column)
+    } else {
+        paint_cell(mut p, glyph_key(cell, style), cells_of(cell), row, column, text, background)
+    }
+}
+
+@inline(always)
+priv fn cells_of(cell: larp.core.Cell) -> u64 { if cell.is_wide() { 2 } else { 1 } }
+
+/// A cell whose style is more than colours and the choice of the font.
+@inline(never)
+priv fn draw_effects(
+    mut p: Painter, t: larp.core.Terminal, cell: larp.core.Cell, row: u64, column: u64
+) {
+    let style = t.style_of(cell)
+    let text = t.text_colour(style)
+    let background = t.background_colour(style)
+    if style.inverse { std.mem.swap(mut text, mut background) }
+    if style.dim { text = mix(text, background, (p.theme.dim_strength * 255 / 100).to_u32()) }
+    let under = t.underline_colour(style) ?? text
+    draw_in(mut p, style, cell, row, column, CellColours { text, background, under })
+}
+
+@derive(Copy)
+priv struct CellColours { text: u32, background: u32, under: u32 }
+
+/// A cell with its lines, in these colours.
+priv fn draw_in(
+    mut p: Painter, style: larp.core.Style, cell: larp.core.Cell, row: u64, column: u64
+    c: CellColours
+) {
+    let cells = cells_of(cell)
+    let key = if style.hidden { ' ' } else { glyph_key(cell, style) }
+    paint_cell(mut p, key, cells, row, column, c.text, c.background)
+    if style.hidden || (style.underline == .None && !style.struck) { return }
+    let l = p.layout
+    let left = l.padding + column * l.cell_width
+    let top = top_of(l, row)
+    if left >= l.width || top >= l.height { return }
+    let area = Area {
+        left, top, width: std.num.min(cells * l.cell_width, l.width - left)
+        height: std.num.min(l.cell_height, l.height - top)
+    }
+    draw_text_lines(mut p, style, area, c.under, c.text)
 }
 
 @inline(never)
 priv fn draw_selected_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
     let cell = t.cell(row, column)
     if cell.is_tail() { return }
-    paint_cell(mut p, cell, row, column, p.theme.selection_text, p.theme.selection)
+    let text = p.theme.selection_text
+    let colours = CellColours { text, background: p.theme.selection, under: text }
+    draw_in(mut p, t.style_of(cell), cell, row, column, colours)
 }
 
+/// Text in one colour on another. `key` is that of a glyph.
 @inline(never)
 priv fn paint_cell(
-    mut p: Painter, cell: larp.core.Cell, row: u64, column: u64, text: u32, background: u32
+    mut p: Painter, key: u32, cells: u64, row: u64, column: u64, text: u32, background: u32
 ) {
     let l = p.layout
     let left = l.padding + column * l.cell_width
     // A window smaller than one cell shows a part of it.
-    let cells: u64 = if cell.is_wide() { 2 } else { 1 }
     let right = std.num.min(left + cells * l.cell_width, l.width)
     if left >= right { return }
     let top = top_of(l, row)
-    let glyph = if cell.character() == ' ' { Option<Glyph>.None } else {
-        find_glyph(p.cache, cell.character())
-    }
+    let glyph = if is_space(key) { Option<Glyph>.None } else { find_glyph(p.cache, key) }
     let bottom = std.num.min(top + l.cell_height, l.height)
     if glyph is .Some(g) {
         let blend = find_blend(mut p.blends, text, background)

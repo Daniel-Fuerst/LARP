@@ -23,6 +23,15 @@ pub struct Theme {
     pub indicator_width: u64
     pub indicator_length: u64
     /// Messages of LARP at the lower edge of the window.
+    /// Thickness of lines in logical pixels, places in percent of the height of the letters.
+    pub underline_thickness: u64
+    pub underline_position: u64
+    pub strike_thickness: u64
+    pub strike_position: u64
+    /// Percent of the colour of dim text that remain.
+    pub dim_strength: u64
+    pub frame_thickness: u64
+    pub frame_heavy: u64
     pub notice: u32
     pub notice_text: u32
     /// The question before several lines are pasted.
@@ -48,6 +57,8 @@ pub fn dark_theme() -> Theme {
         ]
         cursor: 0x6ea3f7, cursor_text: 0x16181d, cursor_thickness: 2
         selection: 0x2f4467, selection_text: 0xd5d9e3
+        underline_thickness: 1, underline_position: 14, strike_thickness: 1, strike_position: 32
+        dim_strength: 60, frame_thickness: 1, frame_heavy: 3
         indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
         notice_text: 0xf6e7bd, question: 0x57272c, question_text: 0xfbd9dc, padding: 8
     }
@@ -110,6 +121,15 @@ priv fn theme_from(mut r: ValueReader) -> Theme {
         indicator: read_colour(mut r, "indicator.color", d.indicator)
         indicator_width: read_whole(mut r, "indicator.width", d.indicator_width, 0, 100)
         indicator_length: read_whole(mut r, "indicator.length", d.indicator_length, 1, 1000)
+        underline_thickness: read_whole(
+            mut r, "underline.thickness", d.underline_thickness, 1, 20
+        )
+        underline_position: read_whole(mut r, "underline.position", d.underline_position, 0, 100)
+        strike_thickness: read_whole(mut r, "strike.thickness", d.strike_thickness, 1, 20)
+        strike_position: read_whole(mut r, "strike.position", d.strike_position, 0, 100)
+        dim_strength: read_whole(mut r, "dim.strength", d.dim_strength, 0, 100)
+        frame_thickness: read_whole(mut r, "frames.thickness", d.frame_thickness, 1, 20)
+        frame_heavy: read_whole(mut r, "frames.heavy_thickness", d.frame_heavy, 1, 40)
         notice: read_colour(mut r, "notice.background", d.notice)
         notice_text: read_colour(mut r, "notice.text", d.notice_text)
         question: read_colour(mut r, "question.background", d.question)

@@ -17,8 +17,16 @@ pub struct CellSize {
     pub baseline: u64
 }
 
-/// A font in one size.
-pub linear struct Font { priv face: u64, priv cell: CellSize }
+/// A font in one size, with its bold and italic forms. They are only loaded when a program uses
+/// them.
+pub linear struct Font {
+    priv face: u64
+    priv cell: CellSize
+    priv family: str
+    priv size: f64
+    /// Bold, italic, and both. Zero before the first use.
+    priv styled: [u64; 3]
+}
 
 /// Asks fontconfig for the file that fits a name best. Takes 5 to 12 ms.
 pub fn find_font(family: str) -> FontFile
@@ -47,8 +55,16 @@ pub fn find_font(family: str) -> FontFile
     FontFile { path, index: std.num.max(index.value, 0).to_u64() }
 }
 
-/// Opens a font file. `size` is the height of the font in pixels, which may be a fraction.
-pub fn open_font(file: FontFile, size: f64) -> Font
+/// Opens a font file. `size` is the height of the font in pixels, which may be a fraction. `family`
+/// is where its bold and italic forms are looked for.
+pub fn open_font(file: FontFile, family: str, size: f64) -> Font
+    needs { Native, FontLibrary } fails { FontError } {
+    let face = open_face(file, size)?
+    let cell = measure_cell(face)
+    Font { face, cell, family: family.clone(), size, styled: [0; 3] }
+}
+
+priv fn open_face(file: FontFile, size: f64) -> u64
     needs { Native, FontLibrary } fails { FontError } {
     let library = CAddress { value: 0 }
     let face = CAddress { value: 0 }
@@ -65,11 +81,14 @@ pub fn open_font(file: FontFile, size: f64) -> Font
         let _ = FontLibrary.FT_Done_Face(face.value)
         fail FontError { message: "the font ${file.path} has no size of $size pixels" }
     }
-    Font { face: face.value, cell: measure_cell(face.value) }
+    face.value
 }
 
 pub fn Font.close(move f: Font) needs { FontLibrary } {
-    let Font { face, .. } = move f
+    let Font { face, styled, .. } = move f
+    for other in styled {
+        if other != 0 && other != face { let _ = FontLibrary.FT_Done_Face(other) }
+    }
     let _ = FontLibrary.FT_Done_Face(face)
 }
 
@@ -114,14 +133,42 @@ pub fn Font.has(f: Font, character: u32) -> bool needs { FontLibrary } {
 }
 
 /// Draws a character into `mask`, which is `cells` cells wide and one high, a byte per pixel.
-/// A font that lacks the character draws its own sign for that.
-pub fn Font.draw(f: Font, character: u32, cells: u64, mut mask: [u8])
-    needs { Native, FontLibrary } {
+/// A font that lacks the character draws its own sign for that. Without a bold or italic form of
+/// the font, the usual one is made thicker or slanted.
+pub fn Font.draw(
+    mut f: Font, character: u32, style: larp.core.FontStyle, cells: u64, mut mask: [u8]
+) needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } {
     for value in mut mask { value = 0 }
-    let number = FontLibrary.FT_Get_Char_Index(f.face, character.to_u64())
-    let flags = FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT
-    if FontLibrary.FT_Load_Glyph(f.face, number, flags) != 0 { return }
-    copy_glyph(image_of(f.face), f.cell, cells * f.cell.width, mut mask)
+    let face = face_for(mut f, style)
+    let number = FontLibrary.FT_Get_Char_Index(face, character.to_u64())
+    if number == 0 && face != f.face {
+        // The usual form often has more characters.
+        face = f.face
+        number = FontLibrary.FT_Get_Char_Index(face, character.to_u64())
+    }
+    if FontLibrary.FT_Load_Glyph(face, number, FT_LOAD_TARGET_LIGHT) != 0 { return }
+    let slot = face_parts(face).glyph
+    let forms: std.ffi.Ptr<i64> = std.ffi.Ptr.from_raw(face + FACE_STYLE_AT)
+    if style.bold && forms.read() & FACE_IS_BOLD == 0 { FontLibrary.FT_GlyphSlot_Embolden(slot) }
+    if style.italic && forms.read() & FACE_IS_ITALIC == 0 {
+        FontLibrary.FT_GlyphSlot_Oblique(slot)
+    }
+    if FontLibrary.FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT) != 0 { return }
+    copy_glyph(image_of(face), f.cell, cells * f.cell.width, mut mask)
+}
+
+/// The face for a style, loaded at its first use. The usual one if there is none.
+priv fn face_for(mut f: Font, style: larp.core.FontStyle) -> u64
+    needs { Native, FontLibrary, std.sys.Env, std.sys.Fs } {
+    if !style.bold && !style.italic { return f.face }
+    let (i, name) = if !style.italic { (0u64, "bold") } else if !style.bold { (1u64, "italic") }
+        else { (2u64, "bold:italic") }
+    if f.styled[i] == 0 {
+        f.styled[i] = try {
+            open_face(font_file("${f.family}:$name")?, f.size)?
+        } catch { FontError { .. } => f.face }
+    }
+    f.styled[i]
 }
 
 /// What reaches out of the cells is cut off, so that no character touches its neighbours.

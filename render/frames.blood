@@ -1,0 +1,273 @@
+// Frames, blocks, shades and Powerline symbols. LARP draws them itself, because lines of a font meet
+// only at some sizes. Each is an image like that of a letter: one byte per pixel.
+namespace larp.render
+
+/// What the images depend on, in pixels.
+@derive(Copy, Eq)
+priv struct FrameSizes { width: u64, height: u64, light: u64, heavy: u64 }
+
+priv const NO_ARM: u8 = 0
+priv const LIGHT: u8 = 1
+priv const HEAVY: u8 = 2
+priv const DOUBLE: u8 = 3
+
+/// The lines of U+2500 to U+257F from the middle to each edge, two bits each: up, right, down, left,
+/// starting with the lowest. Made from the names in the Unicode tables. Zero for dashed, round and
+/// diagonal lines, which have functions of their own.
+priv const FRAME_ARMS: [u8; 128] = [
+    0x44, 0x88, 0x11, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x18, 0x24, 0x28
+    0x50, 0x90, 0x60, 0xa0, 0x05, 0x09, 0x06, 0x0a, 0x41, 0x81, 0x42, 0x82, 0x15, 0x19, 0x16, 0x25
+    0x26, 0x1a, 0x29, 0x2a, 0x51, 0x91, 0x52, 0x61, 0x62, 0x92, 0xa1, 0xa2, 0x54, 0x94, 0x58, 0x98
+    0x64, 0xa4, 0x68, 0xa8, 0x45, 0x85, 0x49, 0x89, 0x46, 0x86, 0x4a, 0x8a, 0x55, 0x95, 0x59, 0x99
+    0x56, 0x65, 0x66, 0x96, 0x5a, 0xa5, 0x69, 0x9a, 0xa9, 0xa6, 0x6a, 0xaa, 0x00, 0x00, 0x00, 0x00
+    0xcc, 0x33, 0x1c, 0x34, 0x3c, 0xd0, 0x70, 0xf0, 0x0d, 0x07, 0x0f, 0xc1, 0x43, 0xc3, 0x1d, 0x37
+    0x3f, 0xd1, 0x73, 0xf3, 0xdc, 0x74, 0xfc, 0xcd, 0x47, 0xcf, 0xdd, 0x77, 0xff, 0x00, 0x00, 0x00
+    0x00, 0x00, 0x00, 0x00, 0x40, 0x01, 0x04, 0x10, 0x80, 0x02, 0x08, 0x20, 0x48, 0x21, 0x84, 0x12
+]
+
+/// The image of a character that LARP draws itself, or `.None` if it comes from the font.
+priv fn frame_image(c: u32, s: FrameSizes) -> Option<Vec<u8>> {
+    if !is_frame(c) { return .None }
+    let mask = Vec.filled<u8>(s.width * s.height, 0)
+    match c {
+        0x2504 | 0x2505 | 0x2508 | 0x2509 | 0x254c | 0x254d => draw_dashes(mut mask, c, s, false)
+        0x2506 | 0x2507 | 0x250a | 0x250b | 0x254e | 0x254f => draw_dashes(mut mask, c, s, true)
+        0x256d | 0x256e | 0x256f | 0x2570 => draw_corner(mut mask, c, s)
+        0x2571 | 0x2572 | 0x2573 => draw_diagonals(mut mask, c, s)
+        _ if c < 0x2580 => draw_arms(mut mask, FRAME_ARMS[(c - 0x2500).to_u64()], s)
+        _ if c < 0x25a0 => draw_block(mut mask, c, s)
+        _ => draw_symbol(mut mask, c, s)
+    }
+    .Some(mask)
+}
+
+@inline(always)
+priv fn is_frame(c: u32) -> bool {
+    c >= 0x2500 && c < 0x25a0 || c >= 0xe0b0 && c <= 0xe0b4 || c == 0xe0b6
+}
+
+/// Covers a rectangle. What is outside of the image is left out.
+priv fn cover(mut mask: Vec<u8>, s: FrameSizes, x: (u64, u64), y: (u64, u64)) {
+    for row in y.0..std.num.min(y.1, s.height) {
+        for column in x.0..std.num.min(x.1, s.width) { mask[row * s.width + column] = 255 }
+    }
+}
+
+/// Where a line of this thickness starts, so that it is in the middle. The same for every
+/// character, or lines would not meet.
+priv fn middle(size: u64, thickness: u64) -> u64 { size.saturating_sub(thickness) / 2 }
+
+// Straight lines
+
+priv fn draw_arms(mut mask: Vec<u8>, arms: u8, s: FrameSizes) {
+    let up = arms & 3
+    let right = arms >> 2 & 3
+    let down = arms >> 4 & 3
+    let left = arms >> 6
+    draw_arm(mut mask, s, Arm {
+        is_vertical: false, is_far: true, own: right, other: left, before: up, after: down
+    })
+    draw_arm(mut mask, s, Arm {
+        is_vertical: false, is_far: false, own: left, other: right, before: up, after: down
+    })
+    draw_arm(mut mask, s, Arm {
+        is_vertical: true, is_far: true, own: down, other: up, before: left, after: right
+    })
+    draw_arm(mut mask, s, Arm {
+        is_vertical: true, is_far: false, own: up, other: down, before: left, after: right
+    })
+}
+
+/// One line from the middle to an edge, and the lines around it, which decide where it starts.
+@derive(Copy)
+priv struct Arm {
+    is_vertical: bool
+    /// To the right or lower edge.
+    is_far: bool
+    own: u8
+    /// The one that goes on to the opposite edge.
+    other: u8
+    /// Across: up or left, and down or right.
+    before: u8
+    after: u8
+}
+
+priv fn draw_arm(mut mask: Vec<u8>, s: FrameSizes, a: Arm) {
+    if a.own == NO_ARM { return }
+    let length = if a.is_vertical { s.height } else { s.width }
+    let breadth = if a.is_vertical { s.width } else { s.height }
+    let is_double = a.own == DOUBLE
+    let thickness = if a.own == HEAVY { s.heavy } else { s.light }
+    for line in 0..(if is_double { 2u64 } else { 1u64 }) {
+        let across = if is_double {
+            middle(breadth, s.light * 3) + line * s.light * 2
+        } else { middle(breadth, thickness) }
+        let along = arm_range(s, a, line, length)
+        let band = (across, across + thickness)
+        if a.is_vertical { cover(mut mask, s, band, along) } else { cover(mut mask, s, along, band) }
+    }
+}
+
+priv fn arm_range(s: FrameSizes, a: Arm, line: u64, length: u64) -> (u64, u64) {
+    if a.before == DOUBLE || a.after == DOUBLE {
+        // The two lines across are here. An arm that comes from between them, such as the inner
+        // line of a corner, stops at the near one.
+        let first = middle(length, s.light * 3)
+        let second = first + s.light * 2
+        let is_inner = if a.own == DOUBLE {
+            (line == 0 && a.before != NO_ARM) || (line == 1 && a.after != NO_ARM)
+        } else { a.other == NO_ARM && a.before != NO_ARM && a.after != NO_ARM }
+        if a.is_far { return (if is_inner { second } else { first }, length) }
+        return (0, if is_inner { first + s.light } else { second + s.light })
+    }
+    if a.before == NO_ARM && a.after == NO_ARM {
+        return if a.is_far { (length / 2, length) } else { (0, length / 2) }
+    }
+    // Over the whole thickness of the line across, so that corners are filled.
+    let across = if a.before == HEAVY || a.after == HEAVY { s.heavy } else { s.light }
+    let start = middle(length, across)
+    if a.is_far { (start, length) } else { (0, start + across) }
+}
+
+priv fn draw_dashes(mut mask: Vec<u8>, c: u32, s: FrameSizes, is_vertical: bool) {
+    let count: u64 = if c >= 0x254c { 2 } else if c >= 0x2508 { 4 } else { 3 }
+    let thickness = if c % 2 == 1 { s.heavy } else { s.light }
+    let length = if is_vertical { s.height } else { s.width }
+    let start = middle(if is_vertical { s.width } else { s.height }, thickness)
+    let band = (start, start + thickness)
+    for i in 0..count {
+        let from = i * length / count
+        let to = (i + 1) * length / count
+        // The gap is at the end, so gaps are equal across cells, too.
+        let dash = (from, to.saturating_sub(std.num.max((to - from) / 3, 1)))
+        if is_vertical { cover(mut mask, s, band, dash) } else { cover(mut mask, s, dash, band) }
+    }
+}
+
+// Round and slanted lines
+
+/// How much of a pixel a line covers whose middle is `distance` away from that of the pixel.
+priv fn covered(distance: f64, thickness: u64) -> u8 {
+    share(thickness.to_f64() / 2.0 + 0.5 - distance)
+}
+priv fn share(part: f64) -> u8 { (std.num.clamp(part, 0.0, 1.0) * 255.0).round().to_u8() }
+
+/// Adds to what is there already.
+priv fn cover_more(mut mask: Vec<u8>, at: u64, value: u8) { mask[at] = std.num.max(mask[at], value) }
+
+/// A quarter of a circle that goes on straight to both edges.
+priv fn draw_corner(mut mask: Vec<u8>, c: u32, s: FrameSizes) {
+    let goes_right = c == 0x256d || c == 0x2570
+    let goes_down = c == 0x256d || c == 0x256e
+    let half = s.light.to_f64() / 2.0
+    let middle_x = middle(s.width, s.light).to_f64() + half
+    let middle_y = middle(s.height, s.light).to_f64() + half
+    // A pixel is left on both sides, so that the ends are the same as those of straight lines.
+    let radius = std.num.max(std.num.min(s.width, s.height).to_f64() / 2.0 - 1.0, 0.5)
+    for row in 0..s.height {
+        for column in 0..s.width {
+            // From the middle towards the ends of the line.
+            let x = column.to_f64() + 0.5 - middle_x
+            let y = row.to_f64() + 0.5 - middle_y
+            if !goes_right { x = -x }
+            if !goes_down { y = -y }
+            let distance = if x >= radius { y.abs() } else if y >= radius { x.abs() } else {
+                let a = radius - x
+                let b = radius - y
+                ((a * a + b * b).sqrt() - radius).abs()
+            }
+            cover_more(mut mask, row * s.width + column, covered(distance, s.light))
+        }
+    }
+}
+
+priv fn draw_diagonals(mut mask: Vec<u8>, c: u32, s: FrameSizes) {
+    let right = s.width.to_f64()
+    let bottom = s.height.to_f64()
+    if c != 0x2572 { draw_segment(mut mask, s, (0.0, bottom), (right, 0.0)) }
+    if c != 0x2571 { draw_segment(mut mask, s, (0.0, 0.0), (right, bottom)) }
+}
+
+priv fn draw_segment(mut mask: Vec<u8>, s: FrameSizes, from: (f64, f64), to: (f64, f64)) {
+    let x = to.0 - from.0
+    let y = to.1 - from.1
+    let length = (x * x + y * y).sqrt()
+    let low = std.num.min(from.1, to.1)
+    let high = std.num.max(from.1, to.1)
+    for row in 0..s.height {
+        let b = row.to_f64() + 0.5
+        // The pixels at the ends belong to the line, those beyond do not.
+        if b < low - 0.5 || b > high + 0.5 { continue }
+        for column in 0..s.width {
+            let a = column.to_f64() + 0.5
+            let distance = ((a - from.0) * y - (b - from.1) * x).abs() / length
+            cover_more(mut mask, row * s.width + column, covered(distance, s.light))
+        }
+    }
+}
+
+// Blocks
+
+/// Quarters of U+2596 to U+259F: upper left, upper right, lower left, lower right from the lowest
+/// bit on.
+priv const QUARTERS: [u8; 10] = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14]
+
+priv fn draw_block(mut mask: Vec<u8>, c: u32, s: FrameSizes) {
+    let across = (0u64, s.width)
+    let down = (0u64, s.height)
+    let n = (c - 0x2580).to_u64()
+    match c {
+        0x2580 => cover(mut mask, s, across, (0, eighths(s.height, 4)))
+        // From the lower edge, then from the left one, growing and shrinking by an eighth.
+        _ if c <= 0x2588 => cover(mut mask, s, across, (eighths(s.height, 8 - n), s.height))
+        _ if c <= 0x258f => cover(mut mask, s, (0, std.num.max(eighths(s.width, 16 - n), 1)), down)
+        0x2590 => cover(mut mask, s, (eighths(s.width, 4), s.width), down)
+        0x2591 | 0x2592 | 0x2593 => {
+            let value: u8 = if c == 0x2591 { 64 } else if c == 0x2592 { 128 } else { 191 }
+            for part in mut mask { part = value }
+        }
+        0x2594 => cover(mut mask, s, across, (0, std.num.max(eighths(s.height, 1), 1)))
+        0x2595 => cover(mut mask, s, (eighths(s.width, 7), s.width), down)
+        _ => {
+            let quarters = QUARTERS[(c - 0x2596).to_u64()]
+            let x = eighths(s.width, 4)
+            let y = eighths(s.height, 4)
+            if quarters & 1 != 0 { cover(mut mask, s, (0, x), (0, y)) }
+            if quarters & 2 != 0 { cover(mut mask, s, (x, s.width), (0, y)) }
+            if quarters & 4 != 0 { cover(mut mask, s, (0, x), (y, s.height)) }
+            if quarters & 8 != 0 { cover(mut mask, s, (x, s.width), (y, s.height)) }
+        }
+    }
+}
+
+/// Rounded. Always counted from the upper left, so that two halves fill a cell without overlap. The
+/// last pixel stays for what comes after.
+priv fn eighths(size: u64, n: u64) -> u64 { std.num.min((size * n + 4) / 8, size - 1) }
+
+// Powerline: arrows and half circles as high as the cell, filled or as a line
+
+priv fn draw_symbol(mut mask: Vec<u8>, c: u32, s: FrameSizes) {
+    let right = s.width.to_f64()
+    let bottom = s.height.to_f64()
+    if c == 0xe0b1 || c == 0xe0b3 {
+        let tip = if c == 0xe0b1 { right } else { 0.0 }
+        draw_segment(mut mask, s, (right - tip, 0.0), (tip, bottom / 2.0))
+        draw_segment(mut mask, s, (right - tip, bottom), (tip, bottom / 2.0))
+        return
+    }
+    let points_left = c == 0xe0b2 || c == 0xe0b6
+    let is_round = c == 0xe0b4 || c == 0xe0b6
+    for row in 0..s.height {
+        for column in 0..s.width {
+            let from_base = if points_left { s.width - 1 - column } else { column }.to_f64()
+            // Four parts of a pixel one above the other, because the edge is rather flat.
+            let sum = 0.0
+            for part in 0u64..4 {
+                let y = (row.to_f64() + (part.to_f64() + 0.5) / 4.0) / bottom * 2.0 - 1.0
+                let edge = if is_round { (1.0 - y * y).sqrt() } else { 1.0 - y.abs() }
+                sum = sum + std.num.clamp(edge * right - from_base, 0.0, 1.0)
+            }
+            mask[row * s.width + column] = share(sum / 4.0)
+        }
+    }
+}

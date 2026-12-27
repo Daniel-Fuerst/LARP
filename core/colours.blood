@@ -74,6 +74,12 @@ pub fn Terminal.background_colour(t: Terminal, style: Style) -> u32 {
     colour_value(t.colours, style.background, COLOUR_BACKGROUND)
 }
 
+/// `.None` if the underline has the colour of the text.
+pub fn Terminal.underline_colour(t: Terminal, style: Style) -> Option<u32> {
+    if style.underline_colour == .Default { return .None }
+    .Some(colour_value(t.colours, style.underline_colour, COLOUR_TEXT))
+}
+
 /// The background where there is no text.
 @inline(always)
 pub fn Terminal.window_colour(t: Terminal) -> u32 { t.colours.now[COLOUR_BACKGROUND] }

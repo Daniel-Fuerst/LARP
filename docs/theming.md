@@ -36,6 +36,13 @@ Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with
 | `indicator.color` | the bar at the right edge that shows the place in the history | `#5b6375` | `#9aa3b5` |
 | `indicator.width` | width of the bar, 0 to 100 | `4` | `4` |
 | `indicator.length` | shortest length of the bar, however long the history is, 1 to 1000 | `24` | `24` |
+| `underline.thickness` | all kinds of underlines, 1 to 20, but at most a quarter of the row | `1` | `1` |
+| `underline.position` | how far below the letters, in percent of their height, 0 to 100 | `14` | `14` |
+| `strike.thickness` | the line through struck text, 1 to 20 | `1` | `1` |
+| `strike.position` | how far above the foot of the letters, in percent of their height, 0 to 100 | `32` | `32` |
+| `dim.strength` | how much of its colour dim text keeps, in percent | `60` | `60` |
+| `frames.thickness` | light and double lines of frames, 1 to 20 | `1` | `1` |
+| `frames.heavy_thickness` | heavy lines of frames, 1 to 40 | `3` | `3` |
 | `notice.background` | messages of LARP at the lower edge of the window | `#4a3b16` | `#fbe6a9` |
 | `notice.text` | their letters | `#f6e7bd` | `#3b2f0b` |
 | `question.background` | the question before several lines are pasted | `#57272c` | `#f9d3d6` |
