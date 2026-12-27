@@ -106,6 +106,23 @@ priv fn read_decimal(
     default
 }
 
+/// One of several names. Gives its place in the list.
+priv fn read_choice(mut r: ValueReader, name: str, default: u64, names: [str]) -> u64 {
+    let .Some(i) = take_entry(mut r, name) else { return default }
+    if r.entries[i].value is .Text { text } {
+        for n in 0..names.len() { if names[n] == text { return n } }
+    }
+    refuse_value(mut r, i, "one of \"${std.text.join(names.to_vec(), "\", \"")}\"")
+    default
+}
+
+priv fn read_flag(mut r: ValueReader, name: str, default: bool) -> bool {
+    let .Some(i) = take_entry(mut r, name) else { return default }
+    if r.entries[i].value is .Flag { on } { return on }
+    refuse_value(mut r, i, "true or false")
+    default
+}
+
 /// A text that is not empty.
 priv fn read_words(mut r: ValueReader, name: str, default: str) -> str {
     let .Some(i) = take_entry(mut r, name) else { return default.clone() }

@@ -47,6 +47,7 @@ priv fn run_csi(mut t: Terminal) {
             'l' => set_private_modes(mut t, false)
             _ => {}
         }
+        (0, ' ') => if p == 'q' { choose_cursor(mut t) }
         (0, '!') => if p == 'p' { soft_reset(mut t) }
         _ => {}
     }

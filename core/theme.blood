@@ -13,6 +13,8 @@ pub struct Theme {
     pub cursor: u32
     /// The character under a block cursor.
     pub cursor_text: u32
+    /// The lines of all shapes except the block.
+    pub cursor_thickness: u64
     pub selection: u32
     pub selection_text: u32
     /// The bar at the right edge that shows the place in the history: its colour, its width, and
@@ -41,7 +43,8 @@ pub fn dark_theme() -> Theme {
             0x23262e, 0xe8697a, 0x86c779, 0xe3b866, 0x6ea3f7, 0xb98af0, 0x5cc5c9, 0xb9bfcc
             0x4d5361, 0xf58a98, 0xa3dc96, 0xf2cd85, 0x93bcff, 0xcfa9fb, 0x83dadd, 0xf0f2f7
         ]
-        cursor: 0x6ea3f7, cursor_text: 0x16181d, selection: 0x2f4467, selection_text: 0xd5d9e3
+        cursor: 0x6ea3f7, cursor_text: 0x16181d, cursor_thickness: 2
+        selection: 0x2f4467, selection_text: 0xd5d9e3
         indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
         notice_text: 0xf6e7bd, padding: 8
     }
@@ -97,6 +100,7 @@ priv fn theme_from(mut r: ValueReader) -> Theme {
         bold_text: read_colour(mut r, "colors.bold", text)
         cursor: read_colour(mut r, "cursor.color", d.cursor)
         cursor_text: read_colour(mut r, "cursor.text", background)
+        cursor_thickness: read_whole(mut r, "cursor.thickness", d.cursor_thickness, 1, 50)
         selection: read_colour(mut r, "selection.background", d.selection)
         selection_text: read_colour(mut r, "selection.text", text)
         indicator: read_colour(mut r, "indicator.color", d.indicator)

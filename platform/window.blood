@@ -13,6 +13,8 @@ pub enum WindowEvent {
     WheelTurned { parts: i32 }
     /// Two fingers moved on the touchpad, in pixels of the display. Down on the pad is positive.
     Swiped { pixels: f64 }
+    /// The window became the active one, or another did.
+    FocusChanged { has_focus: bool }
     /// The connection to the compositor is gone.
     Lost
 }
@@ -54,6 +56,7 @@ pub linear struct Window {
     /// What the last frame was shown with: logical width and height.
     priv shown: (u64, u64)
     priv is_configured: bool
+    priv is_active: bool
 
     priv pointer: Pointer
     priv keyboard_object: u64
@@ -96,7 +99,7 @@ pub fn open_window(title: str) -> Window
         display, queue, words: [], position: 0, registry, globals: Globals {}, surface: 0
         xdg_surface: 0, toplevel: 0, viewport: 0, fractional_scale: 0, frame: 0, buffers: []
         asked_width: 0, asked_height: 0, natural_width: 640, natural_height: 480, scale: SCALE_ONE
-        serial: .None, shown: (0, 0), is_configured: false
+        serial: .None, shown: (0, 0), is_configured: false, is_active: false
         pointer: Pointer {}, keyboard_object: 0, keyboard: no_keyboard(), keymap: .None
         repeat: Repeat {}
     }
@@ -241,6 +244,9 @@ priv fn idle_buffer(mut w: Window, width: u64, height: u64) -> Option<u64>
 
 // Events
 
+/// This window is the active one of the desktop.
+pub fn Window.is_active(w: Window) -> bool { w.is_active }
+
 pub fn Window.file(w: Window) -> i32 needs { Wayland } { Wayland.wl_display_get_fd(w.display) }
 
 /// To be called before waiting for `file`. False if there are events already.
@@ -344,7 +350,13 @@ priv fn handle_toplevel(mut w: Window, e: RawEvent) -> Option<WindowEvent> {
         0 => {
             w.asked_width = std.num.max(number_argument(w.words, e, 0), 0).to_u64()
             w.asked_height = std.num.max(number_argument(w.words, e, 1), 0).to_u64()
-            .None
+            let is_active = false
+            for n in 0..array_length(w.words, e, 2) {
+                if array_item(w.words, e, 2, n) == TOPLEVEL_IS_ACTIVE { is_active = true }
+            }
+            if is_active == w.is_active { return .None }
+            w.is_active = is_active
+            .Some(.FocusChanged { has_focus: is_active })
         }
         1 => .Some(.CloseRequested)
         _ => .None

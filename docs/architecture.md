@@ -47,6 +47,7 @@ waits longer than that.
 | `files/` | The TOML reader; `values.blood` takes declared values out of a file |
 | `theme.blood`, `settings.blood` | Every theme value and every setting, declared once in `theme_from` and `settings_from` |
 | `colours.blood` | The colours that count now: the theme's, or what a program chose |
+| `cursor_look.blood` | Which cursor to show: settings, program, focus, blinking |
 | `history.blood` | The view into the history, and emptying it |
 | `shortcuts.blood` | Keys that LARP acts on itself |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
@@ -88,6 +89,8 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 - **Everything visible comes from `Theme`.** A new element needs values there and in
   [theming.md](theming.md). Colours of the text come from the terminal, because programs can change them;
   sizes and LARP's own elements come from the painter's theme.
+- **Cursor shapes** are functions of their own in `cursor_shapes.blood`. A new one is a line in `draw_cursor`
+  and a name in `core/cursor_look.blood`.
 - **`blend_image`** only knows the memory it works on, not `Painter`. That made drawing 10 % faster.
 
 ## Settings and themes

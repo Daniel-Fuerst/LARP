@@ -30,6 +30,7 @@ Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with
 | `ansi.bright_white` | colour 15 of the terminal | `#f0f2f7` | `#e4e7ec` |
 | `cursor.color` | the cursor | `#6ea3f7` | `#2563c9` |
 | `cursor.text` | the character under a block cursor; without a value like `colors.background` | `#16181d` | `#fafbfc` |
+| `cursor.thickness` | the lines of a beam, underline or hollow cursor, 1 to 50 | `2` | `2` |
 | `selection.background` | selected text (from S011 on) | `#2f4467` | `#cfe0fb` |
 | `selection.text` | the letters of selected text; without a value like `colors.foreground` | `#d5d9e3` | `#2b303b` |
 | `indicator.color` | the bar at the right edge that shows the place in the history | `#5b6375` | `#9aa3b5` |

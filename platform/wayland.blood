@@ -66,6 +66,8 @@ priv const TOPLEVEL_SET_TITLE: u32 = 2
 priv const TOPLEVEL_SET_APP_ID: u32 = 3
 priv const TOPLEVEL_SET_MAXIMIZED: u32 = 9
 priv const TOPLEVEL_UNSET_MAXIMIZED: u32 = 10
+/// One of the states in an event of the window.
+priv const TOPLEVEL_IS_ACTIVE: u32 = 4
 priv const VIEWPORTER_GET_VIEWPORT: u32 = 1
 priv const VIEWPORT_SET_DESTINATION: u32 = 2
 priv const FRACTIONAL_SCALE_GET: u32 = 1

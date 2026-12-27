@@ -1,0 +1,50 @@
+// How the text cursor looks at the moment. The settings, the program and the focus all have a say.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum CursorShape { Block, Beam, Underline, Hollow }
+
+@derive(Copy, Eq, Show)
+pub struct CursorStyle { pub shape: CursorShape, pub blinks: bool }
+
+/// Part of the settings.
+@derive(Copy)
+pub struct CursorSettings {
+    pub shape: CursorShape
+    pub blinks: bool
+    /// The shape while another window has the focus.
+    pub unfocused: CursorShape
+    /// Milliseconds that a blinking cursor is visible, and then not.
+    pub interval: u64
+    /// Seconds without a key press after which it stops, so that LARP is idle again.
+    pub blink_time: u64
+}
+
+priv const SHAPE_NAMES: [str; 4] = ["block", "beam", "underline", "hollow"]
+priv const SHAPES: [CursorShape; 4] = [.Block, .Beam, .Underline, .Hollow]
+
+/// What a program asked for, or the settings. Without the focus it never blinks.
+pub fn Terminal.cursor_style(t: Terminal, s: CursorSettings, has_focus: bool) -> CursorStyle {
+    if !has_focus { return CursorStyle { shape: s.unfocused, blinks: false } }
+    t.cursor_wish ?? CursorStyle { shape: s.shape, blinks: s.blinks }
+}
+
+/// Whether a blinking cursor is visible `elapsed` nanoseconds after the last key press, and when
+/// that changes next, counted from the same time. `.None` if it does not change any more.
+pub fn CursorSettings.blink(s: CursorSettings, elapsed: u64) -> (bool, Option<u64>) {
+    let interval = std.num.max(s.interval, 1) * 1000000
+    let phase = elapsed / interval
+    // Whole pairs of on and off, and at the end it stays visible.
+    let last = s.blink_time * 1000000000 / interval / 2 * 2
+    if phase >= last { return (true, .None) }
+    (phase % 2 == 0, .Some((phase + 1) * interval))
+}
+
+/// `CSI n SP q`. Zero is the user's own shape.
+priv fn choose_cursor(mut t: Terminal) {
+    let n = parameter_or(t.parser, 0, 0)
+    if n == 0 { t.cursor_wish = .None }
+    if n == 0 || n > 6 { return }
+    let shape: CursorShape = if n < 3 { .Block } else if n < 5 { .Underline } else { .Beam }
+    t.cursor_wish = .Some(CursorStyle { shape, blinks: n % 2 == 1 })
+}

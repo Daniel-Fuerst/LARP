@@ -58,6 +58,9 @@ pub struct Terminal {
     /// Answers that the program has not received yet.
     priv replies: std.bytes.Bytes
     priv colours: Colours
+    /// The cursor a program asked for, and what it was before the alternate screen.
+    priv cursor_wish: Option<CursorStyle>
+    priv earlier_wish: Option<CursorStyle>
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -91,6 +94,7 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
         sends_cursor_keys: false, scrolled: 0, is_view_changed: false
         replies: std.bytes.Bytes.with_capacity(MAX_REPLIES), colours: new_colours(dark_theme())
+        cursor_wish: .None, earlier_wish: .None
     }
     set_default_tab_stops(mut t)
     t

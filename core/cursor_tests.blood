@@ -1,0 +1,67 @@
+namespace larp.core
+
+priv fn settings_for_tests() -> CursorSettings {
+    CursorSettings {
+        shape: .Beam, blinks: true, unfocused: .Hollow, interval: 500, blink_time: 3
+    }
+}
+
+/// The shape after the input, with `!` if it blinks.
+priv fn cursor_after(input: str) -> str {
+    let t = Terminal.new(4, 2)
+    t.feed(std.bytes.of_str(input))
+    let style = t.cursor_style(settings_for_tests(), true)
+    let name = match style.shape {
+        .Block => "block", .Beam => "beam", .Underline => "underline", .Hollow => "hollow"
+    }
+    if style.blinks { "$name!" } else { name }
+}
+
+test "S009 a program chooses the shape and gives it back" {
+    assert cursor_after("") == "beam!"
+    for (n, expected) in [
+        ("1", "block!"), ("2", "block"), ("3", "underline!"), ("4", "underline"), ("5", "beam!")
+        ("6", "beam"), ("0", "beam!"), ("", "beam!"), ("7", "underline")
+    ] { std.r#test.assert_eq(n, cursor_after("\x1b[4 q\x1b[$n q"), expected) }
+    assert cursor_after("\x1b[2 q\x1b[!p") == "beam!"
+    assert cursor_after("\x1b[2 q\x1bc") == "beam!"
+}
+
+test "S009 the shape returns when a full-screen program ends" {
+    assert cursor_after("\x1b[?1049h\x1b[2 q") == "block"
+    assert cursor_after("\x1b[?1049h\x1b[2 q\x1b[?1049l") == "beam!"
+    assert cursor_after("\x1b[4 q\x1b[?1049h\x1b[2 q\x1b[?1049l") == "underline"
+}
+
+test "S009 without the focus the cursor has its own shape and never blinks" {
+    let t = Terminal.new(4, 2)
+    t.feed(b"\x1b[1 q")
+    assert t.cursor_style(settings_for_tests(), false)
+        == CursorStyle { shape: .Hollow, blinks: false }
+}
+
+test "S009 blinking starts visible, changes at the interval and stops visible" {
+    let s = settings_for_tests()
+    let ms: u64 = 1000000
+    for (elapsed, visible, next) in [
+        (0u64, true, 500u64), (499, true, 500), (500, false, 1000), (1000, true, 1500)
+        (2999, false, 3000), (3000, true, 0), (99999, true, 0)
+    ] {
+        let (is_visible, change) = s.blink(elapsed * ms)
+        assert is_visible == visible
+        assert (change ?? 0) == next * ms
+    }
+    // A time that is no multiple of the interval still ends with a visible cursor.
+    s.interval = 700
+    assert s.blink(2800 * ms) == (true, .None)
+}
+
+test "S009 the settings know the names of the shapes" {
+    let s = read_settings("[cursor]\nshape = \"underline\"\nblink = true\nunfocused = \"beam\"\n")?
+    assert s.mistakes.is_empty()
+    assert s.settings.cursor.shape == .Underline && s.settings.cursor.unfocused == .Beam
+    assert s.settings.cursor.blinks
+    let wrong = read_settings("[cursor]\nshape = \"line\"\nblink = 1\n")?
+    assert wrong.settings.cursor.shape == .Block && wrong.mistakes.len() == 2
+    assert wrong.mistakes[0].message.contains("\"block\", \"beam\", \"underline\", \"hollow\"")
+}

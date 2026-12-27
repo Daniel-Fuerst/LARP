@@ -22,6 +22,10 @@ pub linear struct Session {
     priv reload_at: Option<u64>
     pub terminal: larp.core.Terminal
     priv painter: larp.render.Painter
+    priv has_focus: bool
+    /// When a key was last pressed, and when a blinking cursor changes next.
+    priv last_activity: u64
+    priv next_blink: Option<u64>
     /// What the wheel or the touchpad moved beyond whole rows.
     priv part_of_row: f64
     /// Buffers that every turn uses again: output, input, one image, changed lines.
@@ -103,6 +107,7 @@ pub fn open_session(
     let s = Session {
         shell, window, waiter, font, font_file, scale, configuration, terminal, painter
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
+        has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
     }
@@ -192,6 +197,10 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
         match event {
             .CloseRequested | .Lost => return .Some(0)
             .Resized => is_resized = true
+            .FocusChanged { has_focus } => {
+                s.has_focus = has_focus
+                show_cursor_again(mut s)
+            }
             .KeyPressed { press } => press_key(mut s, press)
             .WheelTurned { parts } => {
                 let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
@@ -205,12 +214,14 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     reload_if_due(mut s)
     s.shell.send_rest()
     let has_more = read_output(mut s)
+    update_cursor(mut s)
     if s.window.can_show() { show_frame(mut s) }
     if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
     s.waiter.follow_input(s.shell)
     let is_waiting = s.window.prepare_wait()
     let time = if has_more || !is_waiting { 0 } else {
-        time_to_wait(earlier(s.window.next_deadline(), s.reload_at), longest_wait)
+        let due = earlier(earlier(s.window.next_deadline(), s.reload_at), s.next_blink)
+        time_to_wait(due, longest_wait)
     }
     let ready = s.waiter.wait(time)
     if is_waiting { s.window.finish_wait(ready.window) }

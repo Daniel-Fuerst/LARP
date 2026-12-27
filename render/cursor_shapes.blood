@@ -1,0 +1,62 @@
+// The shapes of the text cursor. Each is a function of its own; a new one needs a line in
+// `draw_cursor` and nothing else.
+namespace larp.render
+
+/// The cursor as it was drawn.
+@derive(Copy, Eq)
+priv struct ShownCursor { row: u64, column: u64, shape: larp.core.CursorShape }
+
+priv fn draw_cursor(mut p: Painter, t: larp.core.Terminal, at: ShownCursor) {
+    let column = at.column
+    // On the second half of a wide character it covers the whole character.
+    if column > 0 && t.cell(at.row, column).is_tail() { column = column - 1 }
+    let cell = t.cell(at.row, column)
+    let area = Area {
+        left: p.layout.padding + column * p.layout.cell_width, top: top_of(p.layout, at.row)
+        width: p.layout.cell_width * if cell.is_wide() { 2 } else { 1 }
+        height: p.layout.cell_height
+    }
+    let colour = t.cursor_colour()
+    match at.shape {
+        // The text is drawn again in its own colour.
+        .Block => paint_cell(mut p, cell, at.row, column, p.theme.cursor_text, colour)
+        .Beam => draw_beam(mut p, area, colour)
+        .Underline => draw_underline(mut p, area, colour)
+        .Hollow => draw_hollow(mut p, area, colour)
+    }
+}
+
+priv fn draw_beam(mut p: Painter, area: Area, colour: u32) {
+    fill_area(mut p, Area { width: thickness_in(p, area.width), ..area }, colour)
+}
+
+priv fn draw_underline(mut p: Painter, area: Area, colour: u32) {
+    let thickness = thickness_in(p, area.height)
+    let top = area.top + area.height - thickness
+    fill_area(mut p, Area { top, height: thickness, ..area }, colour)
+}
+
+priv fn draw_hollow(mut p: Painter, area: Area, colour: u32) {
+    draw_underline(mut p, area, colour)
+    draw_beam(mut p, area, colour)
+    fill_area(mut p, Area { height: thickness_in(p, area.height), ..area }, colour)
+    let thickness = thickness_in(p, area.width)
+    let left = area.left + area.width - thickness
+    fill_area(mut p, Area { left, width: thickness, ..area }, colour)
+}
+
+/// The thickness of the theme, but never more than half of the cell.
+priv fn thickness_in(p: Painter, size: u64) -> u64 {
+    std.num.min(scaled(p.layout, p.theme.cursor_thickness), std.num.max(size / 2, 1))
+}
+
+/// Fills the part of the area that is inside the window.
+priv fn fill_area(mut p: Painter, area: Area, colour: u32) {
+    let l = p.layout
+    let right = std.num.min(area.left + area.width, l.width)
+    if area.left >= right { return }
+    for y in area.top..std.num.min(area.top + area.height, l.height) {
+        let line = p.pixels.items.slice_mut(y * l.width + area.left, y * l.width + right)
+        for pixel in mut line { pixel = colour }
+    }
+}

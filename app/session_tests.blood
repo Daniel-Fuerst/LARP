@@ -382,3 +382,61 @@ test "S008 a shell that does not start is replaced and reported" {
         }
     }
 }
+
+test "S009 a blinking cursor stops after a while, and then LARP is idle" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+        provide { std.sys.Env.Overlay(move patch) } {
+            let configuration = default_configuration()
+            configuration.settings.cursor.blinks = true
+            configuration.settings.cursor.interval = 100
+            configuration.settings.cursor.blink_time = 1
+            let s = open_session(["sleep", "10"], move configuration, "")?
+            let _ = run_for(mut s, 900)
+            let blinking = s.frames
+            let has_focus = s.has_focus
+            let _ = run_for(mut s, 400)
+            let frames = s.frames
+            let _ = run_for(mut s, 400)
+            let idle = s.frames - frames
+            let next = s.next_blink
+            close_session(move s)
+            larp.platform.stop_compositor(move c)?
+            assert has_focus
+            assert blinking >= 6 && blinking <= 14
+            assert idle == 0 && next.is_none()
+        }
+    }
+}
+
+/// Opens a second window, which gets the focus, and gives a pixel of the first.
+priv fn pixel_behind_another_window(c: larp.platform.Compositor, mut s: Session, at: u64) -> u32
+    needs { larp.platform.Desktop } fails { Problem } {
+    let other = open_test_session(c, ["sleep", "10"])?
+    let _ = run_for(mut other, 300)
+    let _ = run_for(mut s, 200)
+    close_session(move other)
+    s.painter.pixels()[at]
+}
+
+test "S009 losing the focus changes the cursor" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sleep", "10"])?
+        assert run_for(mut s, 300).is_none()
+        let l = s.painter.layout()
+        // A pixel inside of the cursor.
+        let inside = (l.padding + l.cell_height / 2) * l.width + l.padding + l.cell_width / 2
+        let with_focus = s.painter.pixels()[inside]
+        let without = try { pixel_behind_another_window(c, mut s, inside)? } catch {
+            Problem { .. } => 0
+        }
+        assert run_for(mut s, 300).is_none()
+        let again = s.painter.pixels()[inside]
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        let theme = larp.core.dark_theme()
+        assert with_focus == theme.cursor && without == theme.background && again == theme.cursor
+    }
+}

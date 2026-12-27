@@ -43,7 +43,9 @@ pub struct Painter {
     priv missing: Vec<Missing>
     priv changed: Vec<Lines>
     /// Where the cursor is in the last frame.
-    priv cursor: Option<larp.core.Cursor>
+    priv cursor: Option<ShownCursor>
+    /// The shape to draw, or none while a blinking cursor is off.
+    priv cursor_shape: Option<larp.core.CursorShape>
     priv is_all_changed: bool
     /// The bar that shows the place in the history, if the view is scrolled back.
     priv indicator: Option<Lines>
@@ -59,7 +61,7 @@ pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
     Painter {
         layout, theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
         cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
-        cursor: .None, is_all_changed: true, indicator: .None, notice_text: "", notice: []
+        cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None, notice_text: "", notice: []
         colour_version: 0, blends: new_blends()
     }
 }
@@ -80,6 +82,11 @@ pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
     p.pixels = Vec.filled<u32>(layout.width * layout.height, 0)
     lay_out_notice(mut p)
     p.is_all_changed = true
+}
+
+/// The cursor for the next frame, or none while a blinking one is off.
+pub fn Painter.set_cursor(mut p: Painter, shape: Option<larp.core.CursorShape>) {
+    p.cursor_shape = shape
 }
 
 /// Another theme. The colours of the text come from the terminal, see `Terminal.use_theme`.
@@ -193,14 +200,15 @@ priv fn columns_shown(p: Painter, t: larp.core.Terminal) -> u64 {
 }
 
 @inline(always)
-priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<larp.core.Cursor> {
+priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<ShownCursor> {
+    let .Some(shape) = p.cursor_shape else { return .None }
     let at = t.cursor()
     // In a view that is scrolled back the cursor is further down.
-    at.row = at.row + t.scrolled()
-    if !t.is_cursor_visible() || at.row >= rows_shown(p, t) || at.column >= columns_shown(p, t) {
+    let row = at.row + t.scrolled()
+    if !t.is_cursor_visible() || row >= rows_shown(p, t) || at.column >= columns_shown(p, t) {
         return .None
     }
-    .Some(at)
+    .Some(ShownCursor { row, column: at.column, shape })
 }
 
 /// The text of the row changed, or the cursor came, went or moved in it.
@@ -235,16 +243,6 @@ priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) 
     let text = t.text_colour(style)
     let background = t.background_colour(style)
     paint_cell(mut p, cell, row, column, text, background)
-}
-
-/// A block: the cell with the colours of the cursor.
-priv fn draw_cursor(mut p: Painter, t: larp.core.Terminal, at: larp.core.Cursor) {
-    let column = at.column
-    // On the second half of a wide character it covers the whole character.
-    if column > 0 && t.cell(at.row, column).is_tail() { column = column - 1 }
-    let text = p.theme.cursor_text
-    let background = t.cursor_colour()
-    paint_cell(mut p, t.cell(at.row, column), at.row, column, text, background)
 }
 
 @inline(never)

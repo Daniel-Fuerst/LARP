@@ -49,6 +49,7 @@ unless a default is given.
 | `CSI n b` | REP | repeat the last character, at most one screen full | S001 repeat the last character |
 | `CSI n ; n r` | DECSTBM | scroll region, at least two rows | S001 scrolling stays inside the region |
 | `CSI s`, `CSI u` | SCOSC, SCORC | like `ESC 7` and `ESC 8` | S001 save and restore the cursor |
+| `CSI n SP q` | DECSCUSR | cursor shape: 0 the user's, 1 and 2 block, 3 and 4 underline, 5 and 6 beam; odd ones blink. Leaving the alternate screen restores the earlier one | S009 a program chooses the shape and gives it back |
 | `CSI ! p` | DECSTR | soft reset, keeps the text | S001 soft reset keeps the text |
 | `CSI ... m` | SGR | see below | S001 text attributes |
 
@@ -143,7 +144,9 @@ Ctrl.
   behaviour, not from running it. S017 checks against `vttest`.
 - Other questions, such as `CSI > c`, get no answer, see [unrefined.md](stories/unrefined.md).
 - Characters without width, such as combining accents, are left out until S014.
+- `CSI ? 12 h` and `l` (blinking) have no effect. Many programs send them without being asked, which would
+  overrule the user's setting.
 - Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
   on its keys.
-- Later stories add: cursor shapes (S009), marked
+- Later stories add: marked
   pasting (S011), mouse and focus (S012), titles, links and the bell (S016).

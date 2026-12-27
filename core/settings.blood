@@ -17,12 +17,16 @@ pub struct Settings {
     pub history: u64
     /// Rows for one notch of the mouse wheel.
     pub wheel_rows: u64
+    pub cursor: CursorSettings
 }
 
 pub fn default_settings() -> Settings {
     Settings {
         theme: "larp-dark", shell: "", font_family: "monospace", font_size: 11.0, columns: 100
         rows: 30, history: 10000, wheel_rows: 3
+        cursor: CursorSettings {
+            shape: .Block, blinks: false, unfocused: .Hollow, interval: 500, blink_time: 10
+        }
     }
 }
 
@@ -52,6 +56,13 @@ priv fn settings_from(mut r: ValueReader) -> Settings {
         font_family: read_words(mut r, "font.family", d.font_family)
         font_size: read_decimal(mut r, "font.size", d.font_size, 4.0, 200.0)
         history: read_whole(mut r, "scrollback.lines", d.history, 0, MAX_HISTORY)
+        cursor: CursorSettings {
+            shape: SHAPES[read_choice(mut r, "cursor.shape", 0, SHAPE_NAMES)]
+            unfocused: SHAPES[read_choice(mut r, "cursor.unfocused", 3, SHAPE_NAMES)]
+            blinks: read_flag(mut r, "cursor.blink", d.cursor.blinks)
+            interval: read_whole(mut r, "cursor.blink_interval", d.cursor.interval, 100, 10000)
+            blink_time: read_whole(mut r, "cursor.blink_time", d.cursor.blink_time, 1, 3600)
+        }
         ..d
     }
 }

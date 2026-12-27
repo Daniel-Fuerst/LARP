@@ -1,6 +1,6 @@
 # S009: Different text cursors
 
-- **Status:** Confirmed · **Order:** 10 · **Depends on:** S008
+- **Status:** In review · **Order:** 10 · **Depends on:** S008
 
 ## Story
 
@@ -42,3 +42,7 @@ As a user, I want to choose how the text cursor looks, so that I find it quickly
 
 - Each shape is a unit of its own, so adding one does not touch the others.
 - Blinking is off by default because an idle LARP should not wake up.
+- Changed cursor settings apply to open windows at once.
+- The shape a program chose ends with the alternate screen, also if the program forgets to give it back.
+- "Focus" is the state the compositor gives the window, not the keyboard, because it is known before the first
+  frame.

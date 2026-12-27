@@ -1,0 +1,18 @@
+// Tells the painter which cursor to draw now, and the event loop when that changes.
+namespace larp.app
+
+/// A key was pressed or the window got the focus: a blinking cursor starts anew, visible.
+priv fn show_cursor_again(mut s: Session) { s.last_activity = std.perf.now_ns() }
+
+priv fn update_cursor(mut s: Session) {
+    let settings = s.configuration.settings.cursor
+    let style = s.terminal.cursor_style(settings, s.has_focus)
+    let is_visible = true
+    s.next_blink = .None
+    if style.blinks && s.terminal.is_cursor_visible() {
+        let (visible, next) = settings.blink(std.perf.now_ns() - s.last_activity)
+        is_visible = visible
+        if next is .Some(time) { s.next_blink = .Some(s.last_activity + time) }
+    }
+    s.painter.set_cursor(if is_visible { .Some(style.shape) } else { .None })
+}

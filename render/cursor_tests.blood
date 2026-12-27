@@ -1,0 +1,66 @@
+namespace larp.render
+
+/// An A with the cursor on it, in a cell of 4x5 pixels, without the margin of one pixel.
+priv fn cursor_picture(shape: larp.core.CursorShape, thickness: u64, scale: u64) -> str {
+    let t = terminal_with(1, 1, "A\r")
+    let theme = test_theme()
+    theme.cursor_thickness = thickness
+    let layout = Layout { scale, ..test_painter(1, 1).layout() }
+    let p = Painter.new(layout, move theme)
+    p.set_cursor(.Some(shape))
+    assert draw_with_test_font(mut p, mut t)
+    let names = [
+        (0x000000u32, "."), (0xffffffu32, "W"), (0x00ff00u32, "C"), (0x0000ffu32, "T")
+    ]
+    let lines = picture_of(p, names)
+    // Nothing outside of the cell.
+    assert lines[0] == "......" && lines[6] == "......"
+    let inside: Vec<str> = []
+    for line in lines[1..6] {
+        assert line.starts_with(".") && line.ends_with(".")
+        inside.push(line[1..5].clone())
+    }
+    std.text.join(inside, " ")
+}
+
+test "S009 every shape at the normal scale" {
+    assert cursor_picture(.Block, 1, 120) == "CTCC TCTC TTTC TCTC CCCC"
+    assert cursor_picture(.Beam, 1, 120) == "CW.. C.W. CWW. C.W. C..."
+    assert cursor_picture(.Underline, 1, 120) == ".W.. W.W. WWW. W.W. CCCC"
+    assert cursor_picture(.Hollow, 1, 120) == "CCCC C.WC CWWC C.WC CCCC"
+}
+
+test "S009 lines grow with the scale of the display and leave the text readable" {
+    assert cursor_picture(.Beam, 1, 240) == "CC.. CCW. CCW. CCW. CC.."
+    assert cursor_picture(.Underline, 1, 240) == ".W.. W.W. WWW. CCCC CCCC"
+    // Fractional scales round, and a line never disappears.
+    assert cursor_picture(.Beam, 1, 150) == cursor_picture(.Beam, 1, 120)
+    assert cursor_picture(.Beam, 1, 60) == cursor_picture(.Beam, 1, 120)
+    // At most half of the cell.
+    assert cursor_picture(.Beam, 50, 120) == cursor_picture(.Beam, 2, 120)
+}
+
+test "S009 a cursor on a wide character covers all of it" {
+    let t = terminal_with(3, 1, "\u{4e00}\r")
+    let p = test_painter(3, 1)
+    p.set_cursor(.Some(.Underline))
+    assert draw_with_test_font(mut p, mut t)
+    let names = [(0x000000u32, "."), (0x00ff00u32, "C")]
+    assert picture_of(p, names)[5] == ".CCCCCCCC....."
+}
+
+test "S009 another shape or a blink draws the row again, and only then" {
+    let t = terminal_with(2, 2, "")
+    let p = test_painter(2, 2)
+    assert draw_with_test_font(mut p, mut t) && !draw_with_test_font(mut p, mut t)
+    p.set_cursor(.None)
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 1, to: 6 }]
+    assert p.pixels().to_vec().all(|pixel| pixel == 0)
+    assert !draw_with_test_font(mut p, mut t)
+    p.set_cursor(.Some(.Hollow))
+    assert draw_with_test_font(mut p, mut t)
+    t.feed(std.bytes.of_str("\u{1b}[?25l"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.pixels().to_vec().all(|pixel| pixel == 0)
+}
