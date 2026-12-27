@@ -49,7 +49,8 @@ priv fn draw_notice(mut p: Painter) {
             let cell = p.notice[i][column]
             if cell.is_tail() { continue }
             let key = cell.character()
-            paint_cell(mut p, key, cells_of(cell), first + i, column, text, background)
+            let lines = lines_of(p.layout, first + i)
+            paint_cell(mut p, key, cells_of(cell), lines, column, text, background)
         }
     }
 }

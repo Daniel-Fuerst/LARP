@@ -199,6 +199,7 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
         if !is_row_due(p, t, row) { continue }
         let selected = t.selection_in_row(row)
         let look = look_of(t, t.cell(row, 0))
+        let lines = lines_of(p.layout, row)
         for column in 0..columns_shown(p, t) {
             let cell = t.cell(row, column)
             if cell.is_tail() { continue }
@@ -212,7 +213,7 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
                 continue
             }
             let key = cell.character() | look.form
-            paint_cell(mut p, key, cells_of(cell), row, column, look.text, look.background)
+            paint_cell(mut p, key, cells_of(cell), lines, column, look.text, look.background)
         }
         if cursor is .Some(at) && at.row == row { draw_cursor(mut p, t, at) }
         if !p.is_all_changed { add_changed_row(mut p, row) }
@@ -294,6 +295,13 @@ priv fn add_changed_row(mut p: Painter, row: u64) {
 @inline(always)
 priv fn top_of(l: Layout, row: u64) -> u64 { l.padding + row * l.cell_height }
 
+/// The lines of pixels of a row that are in the window.
+@inline(always)
+priv fn lines_of(l: Layout, row: u64) -> Lines {
+    let top = top_of(l, row)
+    Lines { from: top, to: std.num.min(top + l.cell_height, l.height) }
+}
+
 /// What a style means for drawing. Neighbouring cells mostly share a style, so this is only worked
 /// out where it changes.
 @derive(Copy)
@@ -343,7 +351,7 @@ priv fn draw_in(
 ) {
     let cells = cells_of(cell)
     let key = if style.hidden { ' ' } else { cell.character() | form_of(style) }
-    paint_cell(mut p, key, cells, row, column, c.text, c.background)
+    paint_cell(mut p, key, cells, lines_of(p.layout, row), column, c.text, c.background)
     if style.hidden || (style.underline == .None && !style.struck) { return }
     let l = p.layout
     let left = l.padding + column * l.cell_width
@@ -368,25 +376,28 @@ priv fn draw_selected_cell(
 /// Text in one colour on another. `key` is that of a glyph.
 @inline(never)
 priv fn paint_cell(
-    mut p: Painter, key: u32, cells: u64, row: u64, column: u64, text: u32, background: u32
+    mut p: Painter, key: u32, cells: u64, lines: Lines, column: u64, text: u32, background: u32
 ) {
-    let l = p.layout
-    let left = l.padding + column * l.cell_width
+    let cell_width = p.layout.cell_width
+    let width = p.layout.width
+    let left = p.layout.padding + column * cell_width
     // A window smaller than one cell shows a part of it.
-    let right = std.num.min(left + cells * l.cell_width, l.width)
+    let right = std.num.min(left + cells * cell_width, width)
     if left >= right { return }
-    let top = top_of(l, row)
     let glyph = if is_space(key) { Option<Glyph>.None } else { find_glyph(p.cache, key) }
-    let bottom = std.num.min(top + l.cell_height, l.height)
     if glyph is .Some(g) {
         let blend = find_blend(mut p.blends, text, background)
-        let stride = g.cells * l.cell_width
-        let area = Area { left, top, width: std.num.min(right - left, stride), height: bottom - top }
-        let mask: [u8] = p.cache.masks.view_of()[g.start..g.start + stride * l.cell_height]
-        blend_image(mut p.pixels, l.width, area, mask, stride, p.blends.kept[blend])
+        let stride = g.cells * cell_width
+        let area = Area {
+            left, top: lines.from, width: std.num.min(right - left, stride)
+            height: lines.to - lines.from
+        }
+        let end = g.start + stride * p.layout.cell_height
+        let mask: [u8] = p.cache.masks.view_of()[g.start..end]
+        blend_image(mut p.pixels, width, area, mask, stride, p.blends.kept[blend])
     } else {
-        for y in top..bottom {
-            let line = p.pixels.items.slice_mut(y * l.width + left, y * l.width + right)
+        for y in lines.from..lines.to {
+            let line = p.pixels.items.slice_mut(y * width + left, y * width + right)
             for pixel in mut line { pixel = background }
         }
     }

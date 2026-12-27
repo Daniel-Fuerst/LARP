@@ -45,8 +45,9 @@ priv fn ascii_place(key: u32) -> u64 { ((key >> 21 << 7) | (key & 127)).to_u64()
 
 @inline(always)
 priv fn find_glyph(c: GlyphCache, key: u32) -> Option<Glyph> {
-    if key & KEY_CHARACTER < 128 {
-        let number = c.ascii[ascii_place(key)]
+    // Text without bold and italic is the most frequent, so it takes the shortest way.
+    if key < 128 || key & KEY_CHARACTER < 128 {
+        let number = if key < 128 { c.ascii[key.to_u64()] } else { c.ascii[ascii_place(key)] }
         return if number == 0 { .None } else { .Some(c.glyphs[number.to_u64() - 1]) }
     }
     if c.others.get_view(key) is .Some(number) { .Some(c.glyphs[number.to_u64()]) } else { .None }

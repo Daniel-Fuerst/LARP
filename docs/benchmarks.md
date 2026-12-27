@@ -68,6 +68,13 @@ catches single slowdowns, the target many small ones that add up. It is not chec
 
 `blood bench -k s001` shows the current values.
 
+## When times and work disagree
+
+`blood --json bench --hw` also counts instructions, cycles and mispredicted branches. Where data happens to
+lie in memory changes times, too: one unused buffer of 3,000 bytes in the painter moved them by up to 2.5 %
+(found in S013). So if a time gets worse, compare the cycles of both versions before looking for a cause
+in the code. They hardly depend on other programs. The comparison with `main` still decides.
+
 ## Fixed boundaries for inlining
 
 Blood decides from the size of the whole program what it inlines. So a new function anywhere, even a new
