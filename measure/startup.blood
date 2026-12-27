@@ -1,0 +1,131 @@
+// The time from starting a program to its first frame, seen from outside and so in the same way for
+// every terminal. The Wayland library reports each request if `WAYLAND_DEBUG` is set; the first frame
+// is there when the first picture is attached to a surface. What the compositor needs afterwards is
+// the same for all and not included.
+namespace larp.measure
+
+/// Looks for the first frame in the report of the Wayland library, which comes in pieces.
+priv struct FrameLog { rest: std.bytes.Bytes, has_frame: bool }
+
+priv const FRAME_WORD: str = ".attach(wl_buffer"
+
+priv fn new_frame_log() -> FrameLog {
+    FrameLog { rest: std.bytes.Bytes.new(), has_frame: false }
+}
+
+priv fn read_log(mut l: FrameLog, bytes: [u8]) {
+    let word = std.bytes.of_str(FRAME_WORD)
+    for b in bytes {
+        // Only the last bytes are kept: as many as the word has.
+        if l.rest.len() == word.len() {
+            for i in 1..word.len() { l.rest.set(i - 1, l.rest.byte(i)) }
+            l.rest.truncate(word.len() - 1)
+        }
+        l.rest.push_byte(b)
+        if l.rest.view_of() == word.view_of() { l.has_frame = true }
+    }
+}
+
+/// How long one start took, and how much memory it uses after its first frames.
+@derive(Copy)
+priv struct Start { time: u64, memory: u64 }
+
+/// Starts a program and waits for its first frame. `.None` if there was none within five seconds.
+/// `name` keeps its caches apart from those of other programs.
+priv fn time_start(
+    c: larp.platform.Compositor, name: str, command: [str], measures_memory: bool
+) -> Option<Start> needs { larp.platform.Native, std.sys.Env, std.sys.Fs } {
+    let size = larp.platform.Size { columns: 80, rows: 24, width: 0, height: 0 }
+    provide { std.sys.Env.Overlay(c.variables(name)) } {
+        let before = std.perf.now_ns()
+        let started = try larp.platform.start_command(command, size)
+        match move started {
+            .Ok(shell) => {
+                let found = await_frame(shell, before)
+                let memory = if measures_memory { settled_memory(shell) } else { 0 }
+                shell.end_by_force()
+                // The compositor removes the window. That must not slow down the next start.
+                c.wait(10)
+                if found == 0 { .None } else { .Some(Start { time: found - before, memory }) }
+            }
+            .Err(_) => .None
+        }
+    }
+}
+
+/// The time of the first frame, or zero.
+priv fn await_frame(shell: larp.platform.Shell, start: u64) -> u64
+    needs { larp.platform.Native } {
+    let log = new_frame_log()
+    let buffer = Vec.filled<u8>(65536, 0)
+    while std.perf.now_ns() - start < 5000000000 {
+        match shell.read(mut buffer) {
+            .Bytes(n) => {
+                // Taken first, so that reading the text does not count.
+                let now = std.perf.now_ns()
+                read_log(mut log, buffer[0..n])
+                if log.has_frame { return now }
+            }
+            .Nothing => shell.wait(100)
+            .Ended => return 0
+        }
+    }
+    0
+}
+
+/// Kilobytes that only this program uses, once it has come to rest.
+priv fn settled_memory(shell: larp.platform.Shell) -> u64
+    needs { larp.platform.Native, std.sys.Fs } {
+    let buffer = Vec.filled<u8>(65536, 0)
+    let end = std.perf.now_ns() + 500000000
+    while std.perf.now_ns() < end {
+        if shell.read(mut buffer) == .Nothing { shell.wait(50) }
+    }
+    status_number(shell, "smaps_rollup", "Private_Clean:")
+        + status_number(shell, "smaps_rollup", "Private_Dirty:")
+}
+
+/// A number from a file about the process in `/proc`, or zero.
+priv fn status_number(shell: larp.platform.Shell, file: str, name: str) -> u64
+    needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/${shell.process_number()}/$file") ?? ""
+    for line in text.split("\n") {
+        if !line.starts_with(name) { continue }
+        for word in line.replace("\t", " ").split(" ") {
+            if !word.is_empty() && std.text.is_ascii_digit(word.byte(0)) {
+                return std.text.parse_u64(word) ?? 0
+            }
+        }
+    }
+    0
+}
+
+/// How often an idle LARP woke up in `seconds`, or `.None` if it could not be started.
+priv fn count_wakeups(c: larp.platform.Compositor, binary: str, seconds: u64) -> Option<u64>
+    needs { larp.platform.Native, std.sys.Env, std.sys.Fs } {
+    let size = larp.platform.Size { columns: 80, rows: 24, width: 0, height: 0 }
+    provide { std.sys.Env.Overlay(c.variables("idle")) } {
+        let started = try larp.platform.start_command([binary.clone(), "-e", "sleep", "60"], size)
+        match move started {
+            .Ok(shell) => {
+                let first_frame = await_frame(shell, std.perf.now_ns())
+                read_for(shell, 1000)
+                let before = status_number(shell, "status", "voluntary_ctxt_switches:")
+                read_for(shell, seconds * 1000)
+                let after = status_number(shell, "status", "voluntary_ctxt_switches:")
+                shell.end_by_force()
+                if first_frame == 0 || before == 0 { .None } else { .Some(after - before) }
+            }
+            .Err(_) => .None
+        }
+    }
+}
+
+priv fn read_for(shell: larp.platform.Shell, milliseconds: u64)
+    needs { larp.platform.Native } {
+    let buffer = Vec.filled<u8>(65536, 0)
+    let end = std.perf.now_ns() + milliseconds * 1000000
+    while std.perf.now_ns() < end {
+        if shell.read(mut buffer) == .Nothing { shell.wait(50) }
+    }
+}

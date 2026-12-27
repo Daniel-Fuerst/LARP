@@ -15,7 +15,7 @@ Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 - Git
 - `wayland-client`, `xkbcommon`, FreeType 2 and fontconfig, with the headers of `wayland-client`
 - For the tests of the window: `kwin_wayland` and `kscreen-doctor` from KDE. They run without a display
-  and do not touch your desktop.
+  and do not touch your desktop. kitty and Konsole are measured for comparison if they are installed.
 
 ## Build and run
 

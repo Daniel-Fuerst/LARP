@@ -422,8 +422,8 @@ priv fn handle_keyboard(mut w: Window, e: RawEvent) -> Option<WindowEvent>
             }
             w.prepare_keyboard()
             let press = read_key(mut w.keyboard, code)
-            // Shift and its like do not repeat, but they end the repetition of a letter no more than
-            // letting go of another key would.
+            // Shift and its like do not repeat, but they end the repetition of a letter no more
+            // than letting go of another key would.
             if repeats(w.keyboard, code) { hold(mut w.repeat, code, std.perf.now_ns()) }
             if press is .Some(p) { return .Some(.KeyPressed { press: p }) }
         }
@@ -448,7 +448,8 @@ priv fn handle_keyboard(mut w: Window, e: RawEvent) -> Option<WindowEvent>
 priv fn repeat_key(mut w: Window) -> Option<WindowEvent>
     needs { Native, Keymaps, std.sys.Env } {
     let .Some(code) = take_repetition(mut w.repeat, std.perf.now_ns()) else { return .None }
-    if read_key(mut w.keyboard, code) is .Some(press) { .Some(.KeyPressed { press }) } else { .None }
+    let .Some(press) = read_key(mut w.keyboard, code) else { return .None }
+    .Some(.KeyPressed { press })
 }
 
 /// When the window needs a turn again even if nothing happens, in the time of `now_ns`.

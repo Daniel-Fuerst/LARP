@@ -75,16 +75,50 @@ A window of 1920x1080 with cells of 9x20 pixels, full of coloured text. Measured
 
 ADR 0003 expected full repaints to be close to the budget and planned to move existing pixels when
 scrolling. With a fifth of the budget used, scrolling simply repaints. Copying a finished frame to the
-compositor comes on top; S005 measures both together.
+compositor comes on top; the budgets below include it.
 
-## Starting a program (S002)
+## The budgets of the brief (S005)
 
-`blood bench` allows no system access, so timings that need it are in the package `measure`, which is not
-part of LARP: `blood run larp.measure.main`.
+`blood bench` allows no system access. What needs real programs and a real window is in the package
+`measure`, which is not part of LARP. It uses a KWin without a display, so nothing appears on the desktop.
+`check` and `bench` run it last. Alone, after building LARP:
 
-| Measurement | Measured on 2026-12-27 |
-|---|---|
-| `s002_start_program`: new terminal and running program, median of 200 | 0.32 to 0.58 ms in three runs |
+```sh
+blood run larp.measure.main -- report ./larp
+```
 
-The machine was busy (load average above 10), which explains the spread. S005 adds these timings to the
-comparison.
+It fails if a limit is exceeded. A value above the goal is only pointed out. Measured on 2026-12-27 on the
+owner's PC with other programs running:
+
+| Measurement | Measured | Goal | Limit |
+|---|---|---|---|
+| Start to first frame, median of 30 | 5.0 ms | 15 ms | 30 ms |
+| Start to first frame, slowest of 30 | 10.1 ms | 15 ms | 30 ms |
+| First start ever, without the font cache | 12.2 ms | – | – |
+| Start on the slower efficiency cores | 6.0 ms | 15 ms | 30 ms |
+| Key to frame, LARP's own processor time, 99 of 100 | 0.06 ms | – | 2 ms |
+| Key to frame with all waits, median | 0.09 ms | – | – |
+| Frame in which all 10,550 cells are new, 99 of 100 | 3.4 ms | – | 6 ms |
+| New terminal with a running program (S002) | 0.31 ms | – | – |
+| Wake-ups of an idle window in 10 seconds | 0 | – | 0 |
+
+| Terminal | Start to first frame | Private memory |
+|---|---|---|
+| LARP | 4.4 ms | 6 MB |
+| kitty | 95 ms | 73 MB |
+| Konsole | 75 ms | 27 MB |
+
+What the numbers mean:
+
+- **First frame** is when a program hands its first picture to the compositor. The Wayland library reports
+  that for every program, so all three are measured the same way. The compositor then needs up to one
+  period of the display to show it, which no terminal can influence.
+- **Own processor time** leaves out what the shell and the compositor do. The line with all waits includes
+  handing over the key and the echo, but not the display.
+- **Efficiency cores** stand in for a slower computer. Limiting the frequency needs root.
+- **Allocations** are checked by a test, not here: `S005 typing and scrolling need no memory once the window
+  is warm`. It covers LARP's own code. The Wayland library allocates a little for each request.
+
+**Comparison with `main`:** the start time is also compared between both versions. Each of the 12 samples is
+the best of six starts, because a busy machine can only make a start slower. Identical programs differed by
+-0.8 % to +3.6 % in five comparisons, so the tolerance is 10 %.

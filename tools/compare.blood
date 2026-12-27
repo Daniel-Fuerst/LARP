@@ -117,6 +117,26 @@ pub fn add_run(mut series: Vec<Series>, output: str) fails { UnreadableRun } {
     }
 }
 
+/// Reads lines with two times in nanoseconds, first the baseline's and then the change's.
+pub fn read_pairs(output: str) -> (Vec<u64>, Vec<u64>) fails { UnreadableRun } {
+    let baseline: Vec<u64> = []
+    let change: Vec<u64> = []
+    for line in output.trim().split("\n") {
+        let words = line.split(" ")
+        if words.len() != 2 { fail UnreadableRun { reason: "not two times: `$line`" } }
+        baseline.push(nanoseconds_in(words[0])? * 1000)
+        change.push(nanoseconds_in(words[1])? * 1000)
+    }
+    (baseline, change)
+}
+
+/// A time of zero means that the program did not start.
+priv fn nanoseconds_in(word: str) -> u64 fails { UnreadableRun } {
+    let n = std.text.parse_u64(word) ?? 0
+    if n == 0 || n > 1000000000000 { fail UnreadableRun { reason: "not a time: `$word`" } }
+    n
+}
+
 priv fn text_field(entry: std.json.Value, key: str) -> str fails { UnreadableRun } {
     if entry.get_view(key) is .Some(value) {
         if value.as_str() is .Some(text) { return text }

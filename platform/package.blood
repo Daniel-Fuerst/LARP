@@ -11,8 +11,8 @@ Package {
             "sigfillset", "signal", "kill", "waitpid", "pidfd_open"
             "getuid", "getpid", "mkdir", "getpwuid", "strlen", "realloc", "memcpy"
             "larp_on_event", "larp_event_callback", "larp_interface"
-            "larp_interface_name", "FT_*", "xkb_*", "Fc*", "wl_display_*", "wl_proxy_*", "epoll_create1", "epoll_ctl"
-            "epoll_wait", "memfd_create", "ftruncate", "mmap", "munmap"
+            "larp_interface_name", "FT_*", "xkb_*", "Fc*", "wl_display_*", "wl_proxy_*"
+            "clock_gettime", "epoll_create1", "epoll_ctl", "epoll_wait", "memfd_create", "ftruncate", "mmap", "munmap"
         ]
         linux: Link {
             c_sources: [

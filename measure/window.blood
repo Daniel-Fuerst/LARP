@@ -1,0 +1,92 @@
+// Times inside LARP, in this process and with a real window: from a key press to the frame with its
+// echo, and for a frame in which everything is new.
+namespace larp.measure
+
+priv const KEY_A: u32 = 30
+
+/// `total` includes the compositor's part of handing over the key and every wait. `own` is the
+/// processor time of LARP alone.
+priv struct KeyTimes { total: Vec<u64>, own: Vec<u64> }
+
+/// Types into a program whose terminal echoes, one key after the other.
+priv fn time_keys(c: larp.platform.Compositor, count: u64) -> KeyTimes
+    needs { larp.platform.Desktop } fails { larp.app.Problem } {
+    let hands = larp.platform.lend_hands(c)
+    let s = open_on(c, ["cat"], larp.core.default_settings())?
+    let times = KeyTimes { total: [], own: [] }
+    run_for(mut s, 300)
+    if hands is .Some(h) {
+        for i in 0..count + WARM_UP {
+            let frames = s.frames
+            h.key(KEY_A, true)
+            let before = std.perf.now_ns()
+            let used = larp.platform.processor_time()
+            // The echo is one frame. Half a second without it means that something is broken.
+            while s.frames == frames && std.perf.now_ns() - before < 500000000 {
+                let _ = larp.app.take_turn(mut s, 10)
+            }
+            if i >= WARM_UP && s.frames > frames {
+                times.total.push(std.perf.now_ns() - before)
+                times.own.push(larp.platform.processor_time() - used)
+            }
+            h.key(KEY_A, false)
+            // The next frame only makes sense once the compositor has shown this one.
+            run_for(mut s, 20)
+        }
+    }
+    larp.app.close_session(move s)
+    times
+}
+
+/// Keys and frames that do not count, because they load what later ones find ready.
+priv const WARM_UP: u64 = 10
+
+/// Frames of 1920x1080 in which every cell has another character and colour. Gives the times and
+/// the number of cells.
+priv fn time_full_frames(c: larp.platform.Compositor, count: u64) -> (Vec<u64>, u64)
+    needs { larp.platform.Desktop } fails { larp.app.Problem } {
+    let settings = larp.core.default_settings()
+    // With the cells of 9x21 pixels that the default font has on the reference PC.
+    settings.columns = 211
+    settings.rows = 50
+    let s = open_on(c, ["sleep", "60"], settings)?
+    let times: Vec<u64> = []
+    run_for(mut s, 300)
+    for i in 0..count + WARM_UP {
+        let columns = s.terminal.columns()
+        s.terminal.feed(full_screen(columns, s.terminal.rows(), i).view_of())
+        while !larp.app.can_show(s) { let _ = larp.app.take_turn(mut s, 10) }
+        if s.terminal.is_changed(0) {
+            let before = std.perf.now_ns()
+            larp.app.show_frame(mut s)
+            if i >= WARM_UP { times.push(std.perf.now_ns() - before) }
+        }
+    }
+    let cells = s.terminal.columns() * s.terminal.rows()
+    larp.app.close_session(move s)
+    (times, cells)
+}
+
+priv fn full_screen(columns: u64, rows: u64, round: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\u{1b}[H")
+    for i in 0..columns * rows {
+        if i % 7 == 0 { out.push_str("\u{1b}[3${(i / 7 + round) % 8}m") }
+        out.push_byte((0x21 + (i + round) % 94).to_u8())
+    }
+    out
+}
+
+priv fn open_on(
+    c: larp.platform.Compositor, program: [str], settings: larp.core.Settings
+) -> larp.app.Session needs { larp.platform.Desktop } fails { larp.app.Problem } {
+    let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+    provide { std.sys.Env.Overlay(move patch) } {
+        larp.app.open_session(program, settings.clone(), larp.core.dark_theme())?
+    }
+}
+
+priv fn run_for(mut s: larp.app.Session, milliseconds: u64) needs { larp.platform.Desktop } {
+    let end = std.perf.now_ns() + milliseconds * 1000000
+    while std.perf.now_ns() < end { let _ = larp.app.take_turn(mut s, 5) }
+}

@@ -1,5 +1,5 @@
-// A compositor without a display, only for tests and measurements: KWin, chosen in S003. Each one is
-// cut off from the desktop of whoever runs it. LARP itself never uses this file.
+// A compositor without a display, only for tests and measurements: KWin, chosen in S003. Each one
+// is cut off from the desktop of whoever runs it. LARP itself never uses this file.
 namespace larp.platform
 
 /// Not linear, so that a test may stop at any failure. KWin then ends with the test, because its
@@ -15,6 +15,12 @@ pub struct Compositor {
 
 pub fn start_compositor() -> Compositor
     needs { Native, std.sys.Env, std.sys.Fs } fails { StartError } {
+    start_compositor_with(1600, 1000)?
+}
+
+/// With a display of this size.
+pub fn start_compositor_with(width: u64, height: u64) -> Compositor
+    needs { Native, std.sys.Env, std.sys.Fs } fails { StartError } {
     let folder = "/tmp/larp-test-${System.getpid()}-${std.perf.now_ns()}"
     // Wayland wants a folder that nobody else can open.
     provide { std.mem.Arena } {
@@ -26,7 +32,7 @@ pub fn start_compositor() -> Compositor
         "XDG_CONFIG_HOME=$path", "XDG_CACHE_HOME=$path", "XDG_DATA_HOME=$path"
         "DBUS_SESSION_BUS_ADDRESS=unix:path=$path/none", "KWIN_WAYLAND_NO_PERMISSION_CHECKS=1"
         "kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts"
-        "--width", "1600", "--height", "1000", "--socket", "larp"
+        "--width", "$width", "--height", "$height", "--socket", "larp"
     ]
     let size = Size { columns: 80, rows: 24, width: 0, height: 0 }
     let process = start_command(command, size)?
@@ -90,7 +96,8 @@ pub fn lend_hands(c: Compositor) -> Option<Hands> needs { Native, Wayland } {
     while start < words.len() {
         let e = RawEvent { object: words[start + 1], number: words[start + 2].to_u32(), start }
         start = start + words[start]
-        if e.object != registry || text_argument(words, e, 1) != "org_kde_kwin_fake_input" { continue }
+        if e.object != registry { continue }
+        if text_argument(words, e, 1) != "org_kde_kwin_fake_input" { continue }
         let input = bind(registry, words, e, .FakeInput, 4, queue)
         send(input, FAKE_INPUT_AUTHENTICATE, [c"larp".as_ptr(), c"tests".as_ptr()])
         let _ = Wayland.wl_display_roundtrip(display)
@@ -108,4 +115,43 @@ pub fn Hands.key(h: Hands, code: u32, is_down: bool) needs { Wayland } {
 pub fn Hands.tap(h: Hands, code: u32) needs { Wayland } {
     h.key(code, true)
     h.key(code, false)
+}
+
+// Other programs on the compositor, seen from outside
+
+/// The variables for a program that shall appear on `c` and tell on its terminal what it says to
+/// the compositor. `name` keeps the caches of different programs apart.
+pub fn Compositor.variables(c: Compositor, name: str) -> std.sys.EnvPatch {
+    let path = c.folder.clone()
+    let patch = std.sys.EnvPatch.new()
+    for (key, value) in [
+        ("WAYLAND_DISPLAY", c.socket.clone()), ("WAYLAND_DEBUG", "1"), ("DISPLAY", "")
+        ("XDG_RUNTIME_DIR", path.clone()), ("XDG_CONFIG_HOME", path.clone())
+        ("XDG_CACHE_HOME", "$path/cache-$name"), ("XDG_DATA_HOME", path.clone())
+        ("DBUS_SESSION_BUS_ADDRESS", "unix:path=$path/none"), ("QT_QPA_PLATFORM", "wayland")
+        // Colours would tear the words of the report apart.
+        ("NO_COLOR", "1")
+    ] { patch = patch.set(key, value) ?? std.sys.EnvPatch.new() }
+    patch
+}
+
+/// Lets the compositor work for a while.
+pub fn Compositor.wait(c: Compositor, milliseconds: i32) needs { System } {
+    let nothing = [CPoll { file: -1, events: 0, results: 0 }]
+    let _ = System.poll(mut nothing, 1, milliseconds)
+    let _ = c
+}
+
+/// Ends a program at once and waits for that. For programs that do not end with their terminal.
+pub fn Shell.end_by_force(move s: Shell) needs { Native } {
+    let _ = try { System.kill(s.process, SIGKILL)? } catch { std.os.Errno { .. } => 0 }
+    let _ = s.wait_for_exit(2000)
+    s.close()
+}
+
+/// Processor time that this thread has used, in nanoseconds. Waiting does not count.
+pub fn processor_time() -> u64 needs { System } {
+    let time = CTime { seconds: 0, nanoseconds: 0 }
+    let _ = System.clock_gettime(CLOCK_THREAD_CPUTIME_ID, mut time)
+    time.seconds * 1000000000 + time.nanoseconds
 }

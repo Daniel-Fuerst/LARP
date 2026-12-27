@@ -1,5 +1,5 @@
-// Answers to questions of a program. A reply looks like typed input to the program, so it must never
-// contain anything the program chose: only fixed text and numbers that LARP worked out.
+// Answers to questions of a program. A reply looks like typed input to the program, so it must
+// never contain anything the program chose: only fixed text and numbers that LARP worked out.
 namespace larp.core
 
 /// Room for the replies to one portion of output. A program that asks more without reading the

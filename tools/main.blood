@@ -1,11 +1,15 @@
 // The one local check script (S000). It runs from `tools/`:
 //   blood run larp.tools.main -- check     everything a change has to pass
-//   blood run larp.tools.main -- bench     only the benchmark comparison, optionally with another
-//                                          baseline than `main`, such as `-- bench HEAD`
+//   blood run larp.tools.main -- bench     only the measurements: the comparison with `main`, or
+//                                          with another baseline, such as `-- bench HEAD`, and the
+//                                          budgets of the brief
 namespace larp.tools
 
 /// Slowdowns up to this many thousandths count as noise. How it was measured: docs/benchmarks.md.
 priv const TOLERANCE_PERMILLE: u32 = 50
+
+/// The same for starting LARP, which depends on much more than LARP.
+priv const START_TOLERANCE_PERMILLE: u32 = 100
 
 /// Runs per side.
 priv const ROUNDS: u64 = 10
@@ -43,7 +47,7 @@ priv fn check(root: str) -> u8
     }
     if !passes(root, "blood", ["build", "larp.app.main", "-o", "larp"])? { failed.push("build") }
     // Times of a program that does not work would only distract.
-    if failed.len() == 0 && bench(root, "main")? != 0 { failed.push("benchmark comparison") }
+    if failed.len() == 0 && bench(root, "main")? != 0 { failed.push("measurements") }
     if failed.len() == 0 {
         std.sys.Stdio.write_out("\nAll checks passed.\n")?
         return 0
@@ -89,7 +93,40 @@ priv fn bench(root: str, reference: str) -> u8
         std.sys.Stdio.write_out("${report_line(result)}\n")?
         failed = failed || result.outcome.fails_the_check()
     }
+    if !starts_as_fast(root, baseline_dir)? { failed = true }
+    std.sys.Stdio.write_out("\n")?
+    // One after the other: nothing else may run while something is measured.
+    if !passes(root, "blood", ["run", "larp.measure.main", "--", "report", "$root/larp"])? {
+        failed = true
+    }
     if failed { 1 } else { 0 }
+}
+
+/// Builds both versions and compares the time from their start to the first frame.
+priv fn starts_as_fast(root: str, baseline_dir: str) -> bool
+    needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, UnreadableRun }
+{
+    for dir in [root.clone(), baseline_dir.clone()] {
+        let build = captured(dir, "blood", ["build", "larp.app.main", "-o", "larp"])?
+        if build.status != .Code(0) {
+            std.sys.Stdio.eprintln("${build.stdout}\n${build.stderr}")
+            return false
+        }
+    }
+    let arguments = [
+        "run", "larp.measure.main", "--", "compare", "$baseline_dir/larp", "$root/larp"
+    ]
+    let output = captured(root, "blood", arguments)?
+    if output.status != .Code(0) {
+        std.sys.Stdio.eprintln("${output.stdout}\n${output.stderr}")
+        return false
+    }
+    let (baseline, change) = read_pairs(output.stdout)?
+    let result = compare("larp start to first frame", baseline, change, START_TOLERANCE_PERMILLE)
+    let tolerance = percent(START_TOLERANCE_PERMILLE.to_i64())
+    std.sys.Stdio.write_out("${report_line(result)}  (tolerance $tolerance)\n")?
+    !result.outcome.fails_the_check()
 }
 
 priv fn check_out_baseline(root: str, dir: str, reference: str) -> bool

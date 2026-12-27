@@ -1,0 +1,62 @@
+// What was measured, compared with the budgets of the brief, as lines of text.
+namespace larp.measure
+
+/// One line of the report. A value above `limit` fails the check, one above `goal` is only pointed
+/// out. Zero stands for neither.
+pub struct Line { pub name: str, pub value: u64, pub goal: u64, pub limit: u64 }
+
+/// In nanoseconds, as in `Line`.
+@derive(Copy)
+pub struct Budget { pub goal: u64, pub limit: u64 }
+
+pub fn Budget.line(b: Budget, name: str, value: u64) -> Line {
+    Line { name: name.clone(), value, goal: b.goal, limit: b.limit }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Verdict { Good, AboveGoal, AboveLimit, NoBudget }
+
+pub fn Line.verdict(l: Line) -> Verdict {
+    if l.limit > 0 && l.value > l.limit { return .AboveLimit }
+    if l.goal > 0 && l.value > l.goal { return .AboveGoal }
+    if l.limit == 0 && l.goal == 0 { .NoBudget } else { .Good }
+}
+
+/// The line as text, for values in nanoseconds.
+pub fn Line.in_milliseconds(l: Line) -> str {
+    let text = padded(l.name, 46)
+    text.push(padded(milliseconds(l.value), 11))
+    if l.goal > 0 { text.push("goal ${milliseconds(l.goal)}  ") }
+    if l.limit > 0 { text.push("limit ${milliseconds(l.limit)}  ") }
+    text.push(label(l.verdict()))
+    text.trim_end()
+}
+
+priv fn label(v: Verdict) -> str {
+    match v {
+        .Good => "ok"
+        .AboveGoal => "ABOVE THE GOAL"
+        .AboveLimit => "TOO SLOW"
+        .NoBudget => ""
+    }
+}
+
+priv fn milliseconds(ns: u64) -> str {
+    let hundredths = (ns + 5000) / 10000
+    let rest = hundredths % 100
+    "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest ms"
+}
+
+priv fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in text.len()..std.num.max(width, text.len() + 1) { out.push(" ") }
+    out
+}
+
+/// The value that `share` of 100 samples do not exceed.
+priv fn percentile(samples: Vec<u64>, share: u64) -> u64 {
+    if samples.is_empty() { return 0 }
+    let sorted = samples.clone()
+    sorted.sort()
+    sorted[(sorted.len() - 1) * share / 100]
+}

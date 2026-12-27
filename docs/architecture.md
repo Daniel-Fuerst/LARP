@@ -12,7 +12,7 @@ One workspace with the four layers (ADR 0002) and one package that measures them
 | `render/` | `larp.render` | the painter: screen to pixels | `core` |
 | `platform/` | `larp.platform` | pseudo-terminal and shell, window, keyboard, fonts, waiting, standard output | `core`, the system |
 | `app/` | `larp.app` | `main`, options, the event loop, layer check | all three, the system only through `platform` |
-| `measure/` | `larp.measure` | timings that need the real system; not part of LARP | `platform` |
+| `measure/` | `larp.measure` | budgets and timings that need the real system; not part of LARP | all of them |
 
 `main` reads the command line and opens a session in `app/session.blood`.
 
@@ -138,7 +138,7 @@ allowed and refused examples in the same file.
 `tools/` is a separate Blood project, not part of the workspace, so the four layers stay the whole
 program and nothing in them can depend on it. It holds one program with two commands, `check` and
 `bench`; `README.md` and [benchmarks.md](benchmarks.md) describe them. `compare.blood` decides,
-`main.blood` runs other programs. Its Blood version is pinned separately in `tools/package.blood` and has
+`main.blood` runs other programs, among them the package `measure`. Its Blood version is pinned separately in `tools/package.blood` and has
 to be changed together with the one in `workspace.blood`.
 
 ## Tests

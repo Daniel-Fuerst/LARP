@@ -98,3 +98,12 @@ test "S000 the report names each benchmark with its difference" {
     assert line.contains("+50.0%")
     assert line.contains("SLOWER")
 }
+
+test "S005 pairs of times are read" {
+    let (baseline, change) = read_pairs("5000 6000\n7 8\n")?
+    assert baseline == [5000000, 7000]
+    assert change == [6000000, 8000]
+    for bad in ["", "5", "5 x", "5 0", "1 2 3", "1 2\n3"] {
+        assert (try read_pairs(bad)) is .Err(_)
+    }
+}

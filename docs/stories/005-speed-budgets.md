@@ -1,6 +1,6 @@
 # S005: Startup and typing speed are checked automatically
 
-- **Status:** Confirmed · **Order:** 6 · **Depends on:** S004
+- **Status:** In review · **Order:** 6 · **Depends on:** S004
 
 ## Story
 
@@ -46,3 +46,7 @@ As the owner, I want LARP's speed measured from now on, so that no later feature
 - The reference PC is the owner's (i5-13600K, two 1920x1080 displays at 165 Hz). It is fast, so the report
   also contains a run at a limited CPU frequency, if the system allows it.
 - Sets the memory budget from measurements and enters it in the brief after the owner agrees.
+- Results and what they mean: `docs/benchmarks.md`. The frequency cannot be limited without root, so the
+  second run uses the efficiency cores of the reference PC.
+- **Open for the owner:** the memory budget. Measured are 6 MB of private memory for a window of 100x30.
+  Proposal for the brief: at most 15 MB for a new window, and what the scrollback setting needs on top.

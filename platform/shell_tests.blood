@@ -35,7 +35,8 @@ priv fn output_of(script: str) -> str needs { Native, std.sys.Env } fails { Star
 
 test "S002 the program gets the size and the names of the terminal" {
     provide { System, std.Unsafe, std.sys.SystemEnv } {
-        assert output_of("stty size; echo $$TERM $$COLORTERM")? == "33 101\nxterm-256color truecolor\n"
+        let output = output_of("stty size; echo $$TERM $$COLORTERM")?
+        assert output == "33 101\nxterm-256color truecolor\n"
     }
 }
 
@@ -43,7 +44,8 @@ test "S002 the program leads its own session with the terminal as controlling te
     provide { System, std.Unsafe, std.sys.SystemEnv } {
         // Fields 5 and 6 of the stat file: process group and session. Opening /dev/tty
         // only works with a controlling terminal.
-        let script = "read _ _ _ _ g s t _ < /proc/$$$$/stat; [ $$g$$s = $$$$$$$$ ] && echo leads > /dev/tty"
+        let compare = "[ $$g$$s = $$$$$$$$ ] && echo leads > /dev/tty"
+        let script = "read _ _ _ _ g s t _ < /proc/$$$$/stat; $compare"
         assert output_of(script)? == "leads\n"
     }
 }

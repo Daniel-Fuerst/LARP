@@ -113,7 +113,7 @@ pub fn Font.has(f: Font, character: u32) -> bool needs { FontLibrary } {
     FontLibrary.FT_Get_Char_Index(f.face, character.to_u64()) != 0
 }
 
-/// Draws a character into `mask`, which is `cells` cells wide and one high, with one byte per pixel.
+/// Draws a character into `mask`, which is `cells` cells wide and one high, a byte per pixel.
 /// A font that lacks the character draws its own sign for that.
 pub fn Font.draw(f: Font, character: u32, cells: u64, mut mask: [u8])
     needs { Native, FontLibrary } {

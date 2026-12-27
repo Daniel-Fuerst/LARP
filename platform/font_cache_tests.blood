@@ -16,7 +16,8 @@ test "S003 the font file is remembered until something changes" {
 
 test "S003 a damaged font cache is ignored" {
     provide { std.sys.MemFs } {
-        for text in ["", "key", "key\n1\nx\n/f\n", "key\n1\n99999999999999999999999\n/f\n", "a\n\n\n\n"] {
+        let number = "99999999999999999999999"
+        for text in ["", "key", "key\n1\nx\n/f\n", "key\n1\n$number\n/f\n", "a\n\n\n\n"] {
             std.sys.write_text("/cache", text)?
             assert remembered_file("/cache", "key").is_none()
         }

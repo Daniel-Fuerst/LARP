@@ -5,6 +5,9 @@ namespace larp.platform
 priv struct CNumber { value: i32 }
 
 @repr(C) @derive(Copy)
+priv struct CTime { seconds: u64, nanoseconds: u64 }
+
+@repr(C) @derive(Copy)
 priv struct CWindowSize { rows: u16, columns: u16, width: u16, height: u16 }
 
 @repr(C) @derive(Copy)
@@ -40,6 +43,7 @@ pub extern service System {
     fn fcntl(file: i32, command: i32, ...value: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn poll(@ptr mut files: [CPoll], count: u64, milliseconds: i32) -> i32 = "poll"
 
+    fn clock_gettime(clock: i32, mut time: CTime) -> i32 = "clock_gettime"
     fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
     fn epoll_ctl(waiter: i32, action: i32, file: i32, event: CEpollEvent) -> i32
         fails { std.os.Errno } = "epoll_ctl"
@@ -127,6 +131,8 @@ priv const TIOCSWINSZ: u64 = 0x5414
 priv const POLLIN: i16 = 1
 priv const WNOHANG: i32 = 1
 priv const SIGHUP: i32 = 1
+priv const SIGKILL: i32 = 9
+priv const CLOCK_THREAD_CPUTIME_ID: i32 = 3
 priv const SIGPIPE: i32 = 13
 priv const IGNORE_SIGNAL: u64 = 1
 priv const SPAWN_RESETS_SIGNALS: i16 = 0x4

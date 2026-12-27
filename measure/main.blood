@@ -1,26 +1,157 @@
-// Measures what `blood bench` cannot, because it needs the system: real programs and later a real
-// window. Not part of LARP itself. Run it with `blood run larp.measure.main`.
+// Measures what `blood bench` cannot, because it needs the system: real programs and a real window,
+// on a compositor without a display. Not part of LARP itself. The check script in `tools/` runs it.
+//   larp.measure.main -- report LARP          everything, compared with the budgets of the brief
+//   larp.measure.main -- compare OLD NEW      start times of two versions in turns, for `tools/`
 namespace larp.measure
 
-pub fn main() fails { std.sys.IoError, larp.platform.StartError } {
-    provide { larp.platform.System, std.Unsafe, std.sys.SystemEnv, std.sys.SystemStdio } {
-        let start = measure_start()?
-        larp.platform.print_text("s002_start_program ${start} ns\n")?
+priv const MILLISECOND: u64 = 1000000
+priv const NO_BUDGET: Budget = Budget { goal: 0, limit: 0 }
+
+pub fn main() -> u8
+    fails { std.sys.IoError, larp.platform.StartError, larp.app.Problem } {
+    provide {
+        larp.platform.Libraries, std.Unsafe
+        std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio
+    } {
+        let arguments = std.os.args()
+        if arguments.len() == 2 && arguments[0] == "report" { return report(arguments[1])? }
+        if arguments.len() == 3 && arguments[0] == "compare" {
+            return compare_starts(arguments[1], arguments[2])?
+        }
+        larp.platform.print_error("usage: larp.measure.main -- report LARP | compare OLD NEW")
+        2
     }
 }
 
-/// The time until a program runs on a new terminal. Without taking it down, which waits for the
-/// program.
-priv fn measure_start() -> u64
+priv fn print(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    larp.platform.print_text("$line\n")?
+}
+
+/// Prints everything and gives 1 if a limit is exceeded or something could not be measured.
+priv fn report(binary: str) -> u8
+    needs { larp.platform.Desktop }
+    fails { std.sys.IoError, larp.platform.StartError, larp.app.Problem } {
+    let c = larp.platform.start_compositor_with(2200, 1300)?
+    let lines: Vec<Line> = []
+    let program = [binary.clone(), "-e", "sleep", "60"]
+
+    let first: Vec<u64> = []
+    for i in 0..10u64 { add_start(mut first, time_start(c, "first$i", program, false)) }
+    // The first start of these fills the cache.
+    let _ = time_start(c, "warm", program, false)
+    let warm: Vec<u64> = []
+    for _ in 0..30 { add_start(mut warm, time_start(c, "warm", program, false)) }
+    // The slowest core of the reference PC, because the limit of the frequency needs root.
+    let slow_core = "${std.sys.Fs.read_text("/sys/devices/cpu_atom/cpus") ?? ""}".trim()
+    let slow: Vec<u64> = []
+    if !slow_core.is_empty() {
+        let pinned = ["taskset", "-c", slow_core, binary.clone(), "-e", "sleep", "60"]
+        for _ in 0..15 { add_start(mut slow, time_start(c, "warm", pinned, false)) }
+    }
+    let start = Budget { goal: 15 * MILLISECOND, limit: 30 * MILLISECOND }
+    lines.push(start.line("start to first frame, median", percentile(warm, 50)))
+    lines.push(start.line("start to first frame, slowest of 30", percentile(warm, 100)))
+    lines.push(NO_BUDGET.line("first start ever, median", percentile(first, 50)))
+    if slow.len() > 0 {
+        lines.push(start.line("start on efficiency cores, median", percentile(slow, 50)))
+    }
+
+    let keys = time_keys(c, 150)?
+    let key = Budget { goal: 0, limit: 2 * MILLISECOND }
+    lines.push(key.line("key to frame, own time, median", percentile(keys.own, 50)))
+    lines.push(key.line("key to frame, own time, 99 of 100", percentile(keys.own, 99)))
+    lines.push(NO_BUDGET.line("key to frame with all waits, median", percentile(keys.total, 50)))
+    let (frames, cells) = time_full_frames(c, 100)?
+    let frame = Budget { goal: 0, limit: 6 * MILLISECOND }
+    lines.push(frame.line("full frame of $cells cells, median", percentile(frames, 50)))
+    lines.push(frame.line("full frame of $cells cells, 99 of 100", percentile(frames, 99)))
+    let program_start = measure_program_start()?
+    lines.push(NO_BUDGET.line("new terminal with a running program", program_start))
+
+    let failed = false
+    print("Budgets")?
+    for line in lines {
+        print("  ${line.in_milliseconds()}")?
+        failed = failed || line.verdict() == .AboveLimit || line.value == 0
+    }
+    match count_wakeups(c, binary, 10) {
+        .Some(n) => {
+            let verdict = if n == 0 { "ok" } else { "TOO MANY" }
+            print("  ${padded("wake-ups of an idle window in 10 s", 46)}$n  $verdict")?
+            failed = failed || n > 0
+        }
+        .None => {
+            print("  An idle window could not be measured.")?
+            failed = true
+        }
+    }
+    print("\nOther terminals, for comparison: start to first frame, private memory")?
+    compare_with_others(c, program)?
+    larp.platform.stop_compositor(move c)?
+    if failed { print("\nA limit is exceeded or a measurement is missing.")? }
+    if failed { 1 } else { 0 }
+}
+
+priv fn add_start(mut times: Vec<u64>, start: Option<Start>) {
+    if start is .Some(s) { times.push(s.time) }
+}
+
+/// Never fails because of them: they may not be installed.
+priv fn compare_with_others(c: larp.platform.Compositor, program: [str])
+    needs { larp.platform.Desktop } fails { std.sys.IoError } {
+    let kitty = ["kitty", "sleep", "60"]
+    let konsole = ["konsole", "-e", "sleep", "60"]
+    for (name, command) in [
+        ("LARP", program.to_vec()), ("kitty", kitty.to_vec()), ("Konsole", konsole.to_vec())
+    ] {
+        let times: Vec<u64> = []
+        let memory: u64 = 0
+        for i in 0..6 {
+            // The first start fills caches.
+            let is_last = i == 5
+            let .Some(start) = time_start(c, name, command, is_last) else { break }
+            if i > 0 { times.push(start.time) }
+            if is_last { memory = start.memory }
+        }
+        let median = milliseconds(percentile(times, 50))
+        let time = if times.is_empty() { "did not start" } else { median }
+        print("  ${padded(name, 46)}${padded(time, 11)}${memory / 1024} MB")?
+    }
+}
+
+/// Prints 12 lines with the start times of both versions in nanoseconds. Each is the best of six
+/// starts: whatever else the machine does can only make a start slower, never faster.
+priv fn compare_starts(old: str, new: str) -> u8
+    needs { larp.platform.Desktop }
+    fails { std.sys.IoError, larp.platform.StartError } {
+    let c = larp.platform.start_compositor()?
+    // The first round fills the caches.
+    for round in 0..13u64 {
+        let best: [u64; 2] = [0, 0]
+        for i in 0..12u64 {
+            // The version that goes first alternates.
+            let which = (i + i / 2) % 2
+            let binary = if which == 0 { old } else { new }
+            let command = [binary.clone(), "-e", "sleep", "60"]
+            let .Some(start) = time_start(c, "version$which", command, false) else { continue }
+            if best[which] == 0 || start.time < best[which] { best[which] = start.time }
+        }
+        if round > 0 { print("${best[0]} ${best[1]}")? }
+    }
+    larp.platform.stop_compositor(move c)?
+    0
+}
+
+/// The time until a program runs on a new terminal, without a window.
+priv fn measure_program_start() -> u64
     needs { larp.platform.Native, std.sys.Env } fails { larp.platform.StartError } {
     let size = larp.platform.Size { columns: 80, rows: 24, width: 0, height: 0 }
     let times: Vec<u64> = []
-    for _ in 0..200 {
+    for _ in 0..100 {
         let before = std.perf.now_ns()
         let shell = larp.platform.start_command(["/bin/true"], size)?
         times.push(std.perf.now_ns() - before)
         shell.close()
     }
-    times.sort()
-    times[times.len() / 2]
+    percentile(times, 50)
 }

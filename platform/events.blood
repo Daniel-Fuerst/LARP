@@ -21,7 +21,9 @@ priv fn on_event(
     queue: std.ffi.MutPtr<CQueue>, object: u64, number: u32, message: std.ffi.Ptr<CMessage>
     arguments: std.ffi.Ptr<u64>
 ) -> i32 {
-    provide { System, std.Unsafe } { record_event(queue, object, number, message.read(), arguments) }
+    provide { System, std.Unsafe } {
+        record_event(queue, object, number, message.read(), arguments)
+    }
     0
 }
 

@@ -139,10 +139,36 @@ test "S018 a program on the terminal reads the answer to its question" {
     provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
         let c = larp.platform.start_compositor()?
         // The answer has no line break, so the program reads its 6 bytes without waiting for one.
-        let ask = "stty raw -echo; printf '\\033[6n'; answer=$$(head -c 6 | tail -c 4); echo got $$answer; sleep 5"
-        let s = open_test_session(c, ["sh", "-c", ask])?
+        let ask = "printf '\\033[6n'; answer=$$(head -c 6 | tail -c 4); echo got $$answer; sleep 5"
+        let s = open_test_session(c, ["sh", "-c", "stty raw -echo; $ask"])?
         assert run_for(mut s, 400).is_none()
         assert row_text(s.terminal, 0) == "got 1;1R"
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}
+
+test "S005 typing and scrolling need no memory once the window is warm" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // Enough lines to scroll the whole screen, then an echo for each key.
+        let script = "seq 200; sleep 0.3; seq 200; exec cat"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 200).is_none()
+        if hands is .Some(h) { h.tap(KEY_A) }
+        assert run_for(mut s, 50).is_none()
+        let frames = s.frames
+        let before = std.perf.heap_allocs()
+        let status = run_for(mut s, 400)
+        for _ in 0..10 {
+            if hands is .Some(h) { h.tap(KEY_A) }
+            let _ = run_for(mut s, 20)
+        }
+        let allocations = std.perf.heap_allocs() - before
+        assert status.is_none()
+        assert s.frames >= frames + 10
+        assert allocations == 0
         close_session(move s)
         larp.platform.stop_compositor(move c)?
     }

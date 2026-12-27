@@ -5,31 +5,32 @@ namespace larp.app
 /// or pressing a key never waits, whatever a program prints.
 priv const PORTION: u64 = 65536
 
-priv linear struct Session {
-    shell: larp.platform.Shell
-    window: larp.platform.Window
-    waiter: larp.platform.Waiter
-    font: larp.platform.Font
-    font_file: larp.platform.FontFile
+/// Open to the package `measure`, which takes the times of its parts.
+pub linear struct Session {
+    priv shell: larp.platform.Shell
+    priv window: larp.platform.Window
+    priv waiter: larp.platform.Waiter
+    priv font: larp.platform.Font
+    priv font_file: larp.platform.FontFile
     /// The scale the font was opened for.
-    scale: u64
-    settings: larp.core.Settings
+    priv scale: u64
+    priv settings: larp.core.Settings
     /// The theme's value in logical pixels.
-    padding: u64
-    terminal: larp.core.Terminal
-    painter: larp.render.Painter
+    priv padding: u64
+    pub terminal: larp.core.Terminal
+    priv painter: larp.render.Painter
     /// Buffers that every turn uses again: output, input, one image, changed lines.
-    output: Vec<u8>
-    input: std.bytes.Bytes
-    mask: Vec<u8>
-    bands: Vec<larp.platform.Band>
+    priv output: Vec<u8>
+    priv input: std.bytes.Bytes
+    priv mask: Vec<u8>
+    priv bands: Vec<larp.platform.Band>
     /// Frames shown so far.
-    frames: u64
+    pub frames: u64
 }
 
 /// Why no terminal could be opened, for the user.
 @derive(Show)
-priv struct Problem { message: str }
+pub struct Problem { pub message: str }
 
 /// Opens a terminal and stays until the window or the program ends. Gives the exit status.
 priv fn run_session(
@@ -48,7 +49,7 @@ priv fn run_session(
     }
 }
 
-priv fn open_session(
+pub fn open_session(
     program: [str], move settings: larp.core.Settings, move theme: larp.core.Theme
 ) -> Session needs { larp.platform.Desktop } fails { Problem } {
     // The program comes first, so that it starts while the window is being set up. It learns the
@@ -86,11 +87,12 @@ priv fn open_session(
     shell.resize(size_of(layout))
     Session {
         shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
-        output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: [], frames: 0
+        output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
+        frames: 0
     }
 }
 
-priv fn close_session(move s: Session) needs { larp.platform.Desktop } {
+pub fn close_session(move s: Session) needs { larp.platform.Desktop } {
     let Session { shell, window, waiter, font, .. } = move s
     waiter.close()
     font.close()
@@ -145,9 +147,9 @@ priv fn run_loop(mut s: Session) -> u8 needs { larp.platform.Desktop } {
     loop { if take_turn(mut s, -1) is .Some(status) { return status } }
 }
 
-/// One turn: events of the window, a portion of output, a frame if one is due, then waiting, at most
-/// `longest_wait` milliseconds. Nothing else in LARP waits. Gives the exit status at the end.
-priv fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
+/// One turn: events of the window, a portion of output, a frame if one is due, then waiting, at
+/// most `longest_wait` milliseconds. Nothing else in LARP waits. Gives the exit status at the end.
+pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     needs { larp.platform.Desktop } {
     while s.window.next_event() is .Some(event) {
         match event {
@@ -211,7 +213,11 @@ priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
     s.painter.set_layout(lay_out(mut s.window, s.font.cell(), s.settings, s.padding))
 }
 
-priv fn show_frame(mut s: Session) needs { larp.platform.Desktop } {
+/// The compositor would show a frame now.
+pub fn can_show(s: Session) -> bool { s.window.can_show() }
+
+/// Draws what changed and hands it to the compositor. Only when `can_show` says so.
+pub fn show_frame(mut s: Session) needs { larp.platform.Desktop } {
     let missing = s.painter.find_missing(s.terminal).to_vec()
     for glyph in missing { supply_glyph(mut s, glyph) }
     if !s.painter.draw(s.terminal) { return }

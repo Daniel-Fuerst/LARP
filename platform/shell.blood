@@ -170,8 +170,8 @@ pub fn Shell.read(s: Shell, mut buffer: [u8]) -> Portion needs { Native } {
     }
 }
 
-/// Sends bytes to the program, now or as soon as it takes them. All or nothing: false if too much is
-/// waiting already.
+/// Sends bytes to the program, now or as soon as it takes them. All or nothing: false if too much
+/// is waiting already.
 pub fn Shell.send(mut s: Shell, bytes: [u8]) -> bool needs { System } {
     if s.unsent.len() - s.sent + bytes.len() > MAX_UNSENT { return false }
     let done = if s.has_unsent() { 0 } else { write_some(s.terminal, bytes) }
