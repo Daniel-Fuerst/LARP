@@ -1,0 +1,309 @@
+// The layer check of ADR 0002. `blood check` accepts a function in `core` that asks for file access,
+// so these tests read the sources of `core` and `render` and refuse it. The rules live in a test file
+// because the program itself never needs them.
+namespace larp.app
+
+priv fn assert_refused(source: str, line: u64, reason: str) {
+    let found = layer_findings("sample.blood", source)
+    assert found.len() == 1
+    assert found[0] == "sample.blood:$line: $reason"
+}
+
+priv fn assert_allowed(source: str) {
+    assert layer_findings("sample.blood", source).len() == 0
+}
+
+test "S000 core and render keep to their layer" {
+    provide { std.sys.Host } {
+        let findings: Vec<str> = []
+        for layer in ["core", "render"] {
+            let sources: u64 = 0
+            for entry in std.fs_ops.walk_dir(layer)? {
+                if entry.is_dir { continue }
+                if is_c_file(entry.path) {
+                    findings.push("${entry.path}:1: C file")
+                }
+                if entry.path.ends_with(".blood") {
+                    sources = sources + 1
+                    let text = std.sys.Fs.read_text(entry.path)?
+                    findings.append_move(move layer_findings(entry.path, text))
+                }
+            }
+            // An empty walk would pass without having looked at anything.
+            assert sources >= 2
+        }
+        // The label is the only part of a failure that `blood test` always prints in full.
+        if findings.len() > 0 { std.r#test.fail_msg(std.text.join(findings, "\n")) }
+    }
+}
+
+test "S000 layer check refuses system services" {
+    assert_refused("fn f()\n    needs { std.sys.Fs } {}", 2, "needs `std.sys.Fs`")
+    assert_refused("fn f() needs {\n    larp.render.Glyphs,\n    std.os.Libc\n} {}", 3,
+        "needs `std.os.Libc`")
+    assert_refused("fn f() needs { std . sys . Net } {}", 1, "needs `std.sys.Net`")
+    assert_refused("fn f() needs { std.tasks.Tasks } {}", 1, "needs `std.tasks.Tasks`")
+    assert_refused("bundle Quiet = { std.sys.Clock }", 1, "bundles `std.sys.Clock`")
+}
+
+test "S000 layer check refuses C and unsafe code" {
+    assert_refused("\nextern service C {}", 2, "declares C functions")
+    assert_refused("extern\nservice C {}", 1, "declares C functions")
+    assert_refused("@c_fn(\"cb\") fn f() {}", 1, "exports a function to C")
+    assert_refused("@export(\"f\") fn f() {}", 1, "exports a function to C")
+    assert_refused("fn f() { provide { std.Unsafe } {} }", 1, "uses `std.Unsafe`")
+    assert_refused("fn f() needs { std.Unsafe } {}", 1, "uses `std.Unsafe`")
+}
+
+test "S000 layer check reports every finding with its line" {
+    let found = layer_findings("a.blood",
+        "fn f() needs { std.sys.Fs, std.sys.Net } {}\nextern service C {}")
+    assert found.len() == 3
+    assert found[0] == "a.blood:1: needs `std.sys.Fs`"
+    assert found[1] == "a.blood:1: needs `std.sys.Net`"
+    assert found[2] == "a.blood:2: declares C functions"
+}
+
+test "S000 layer check allows pure code" {
+    assert_allowed("pub fn f(x: u64) -> u64 fails { std.Malformed } { x }")
+    assert_allowed("fn f() needs { std.mem.Arena } {}")
+    assert_allowed("fn f() needs { larp.render.Glyphs } {}")
+    assert_allowed("service Glyphs { fn get(c: u32) -> u64 }")
+    assert_allowed("fn f() { std.sync.noop() }")
+}
+
+test "S000 layer check ignores comments and text" {
+    assert_allowed("// needs { std.sys.Fs } and std.Unsafe\nfn f() {}")
+    assert_allowed("/// extern service\nfn f() {}")
+    assert_allowed("let s = \"extern service \\\" std.Unsafe\"")
+    assert_allowed("let s = r#\"a \" std.Unsafe\"#")
+    assert_allowed("let s = \"\"\"\n  \"std.Unsafe\"\n  \"\"\"")
+    assert_allowed("let q = '\"' let r = '\\'' let s = \"std.Unsafe\"")
+    // Code after a text must still be seen, and its line must still be right.
+    assert_refused("let q = '\"'\nlet s = \"a\\\"b\"\nextern service C {}", 3, "declares C functions")
+    assert_refused("let s = \"a $${g(\"}\")} b\"\nextern service C {}", 2, "declares C functions")
+}
+
+test "S000 layer check reads code inside text" {
+    assert_refused("let s = \"x $${std.Unsafe.f()}\"", 1, "uses `std.Unsafe`")
+}
+
+test "S000 layer check refuses a manifest without limits" {
+    assert layer_findings("core/package.blood",
+        "Package { name: \"larp.core\", caps: [] }").len() == 0
+    let open = layer_findings("core/package.blood",
+        "Package { name: \"x\", deps: [Dep { name: \"y\", caps: [] }] }")
+    assert open.len() == 1
+    assert open[0] == "core/package.blood:1: does not set `caps: []`"
+    let wide = layer_findings("core/package.blood", "Package {\n    caps: [.Fs]\n}")
+    assert wide.len() == 1
+    let c = layer_findings("core/package.blood", "Package {\n    caps: []\n    ffi: Ffi {}\n}")
+    assert c.len() == 1
+    assert c[0] == "core/package.blood:3: declares C functions"
+}
+
+/// Everything outside `std` belongs to LARP and is checked where it is declared. Inside `std`, only
+/// these services stay in memory. New ones must be added here on purpose.
+priv fn is_pure_service(path: str) -> bool {
+    !path.starts_with("std.") || path == "std.mem.Arena" || path == "std.test.Asserts"
+}
+
+priv fn is_c_file(path: str) -> bool {
+    path.ends_with(".c") || path.ends_with(".h")
+}
+
+/// Checks one source file of `core` or `render` and returns `file:line: reason` for every problem.
+priv fn layer_findings(file: str, source: str) -> Vec<str> {
+    let words = read_words(source)
+    let found: Vec<str> = []
+    let is_manifest = file.ends_with("package.blood")
+    let has_empty_caps = false
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < words.len() {
+        let line = words[i].line
+        let word: view str = words[i].text
+        if word == "{" {
+            depth = depth + 1
+        } else if word == "}" && depth > 0 {
+            depth = depth - 1
+        } else if word == "std.Unsafe" || word.starts_with("std.Unsafe.") {
+            found.push("$file:$line: uses `std.Unsafe`")
+        } else if word == "extern" && word_is(words, i + 1, "service") {
+            found.push("$file:$line: declares C functions")
+        } else if word == "@" && (word_is(words, i + 1, "c_fn") || word_is(words, i + 1, "export")) {
+            found.push("$file:$line: exports a function to C")
+        } else if word == "needs" {
+            report_services(file, "needs", words, i + 1, mut found)
+        } else if word == "bundle" {
+            report_services(file, "bundles", words, i + 3, mut found)
+        } else if is_manifest && word == "ffi" && word_is(words, i + 1, ":") {
+            found.push("$file:$line: declares C functions")
+        } else if is_manifest && depth == 1 && word == "caps" {
+            has_empty_caps = word_is(words, i + 2, "[") && word_is(words, i + 3, "]")
+        }
+        i = i + 1
+    }
+    if is_manifest && !has_empty_caps {
+        found.push("$file:1: does not set `caps: []`")
+    }
+    found
+}
+
+/// Reports the system services in a list such as `{ A, B }`, or in a single name without braces.
+/// `std.Unsafe` is left out because it is reported wherever it appears.
+priv fn report_services(
+    file: str, verb: str, words: Vec<Word>, from: u64, mut found: Vec<str>
+) {
+    let braced = word_is(words, from, "{")
+    let i = if braced { from + 1 } else { from }
+    while i < words.len() && words[i].text != "}" {
+        let path: view str = words[i].text
+        if !is_pure_service(path) && path != "std.Unsafe" {
+            found.push("$file:${words[i].line}: $verb `$path`")
+        }
+        if !braced { return }
+        i = i + 1
+    }
+}
+
+/// A dotted name such as `std.sys.Fs`, or one punctuation character. Comments and text are left out.
+priv struct Word { text: str, line: u64 }
+
+priv fn word_is(words: Vec<Word>, i: u64, text: str) -> bool {
+    i < words.len() && words[i].text == text
+}
+
+priv fn is_name_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_'
+}
+
+priv fn byte_is(src: [u8], at: u64, b: u8) -> bool {
+    at < src.len() && src[at] == b
+}
+
+priv struct Reader { at: u64, line: u64, words: Vec<Word> }
+
+priv fn read_words(source: str) -> Vec<Word> {
+    let r = Reader { at: 0, line: 1, words: [] }
+    read_code(mut r, source, false)
+    std.mem.take(mut r.words)
+}
+
+/// Moves one byte on and keeps count of the lines.
+priv fn step(mut r: Reader, src: [u8]) {
+    if byte_is(src, r.at, '\n') { r.line = r.line + 1 }
+    r.at = r.at + 1
+}
+
+/// Reads code up to the end or, inside `${ .. }` in a text, up to the brace that closes it.
+priv fn read_code(mut r: Reader, src: [u8], in_text: bool) {
+    let depth: u64 = 0
+    while r.at < src.len() {
+        let b = src[r.at]
+        if b == '/' && byte_is(src, r.at + 1, '/') {
+            while r.at < src.len() && src[r.at] != '\n' { r.at = r.at + 1 }
+        } else if b == '\'' {
+            // An escaped character is one byte longer, and may itself be a quote.
+            r.at = r.at + (if byte_is(src, r.at + 1, '\\') { 4 } else { 3 })
+        } else if b == '"' {
+            read_text(mut r, src)
+        } else if b == 'r' && raw_text_hashes(src, r.at + 1) is .Some(hashes) {
+            skip_raw_text(mut r, src, hashes)
+        } else if is_name_byte(b) {
+            read_name(mut r, src)
+        } else if std.text.is_ascii_space(b) {
+            step(mut r, src)
+        } else {
+            if b == '{' { depth = depth + 1 }
+            if b == '}' {
+                if in_text && depth == 0 {
+                    r.at = r.at + 1
+                    return
+                }
+                if depth > 0 { depth = depth - 1 }
+            }
+            // Bytes above ASCII cannot be part of anything the check looks for.
+            if b < 128 {
+                r.words.push(Word { text: text_of(src[r.at..r.at + 1]), line: r.line })
+            }
+            r.at = r.at + 1
+        }
+    }
+}
+
+priv fn text_of(bytes: [u8]) -> str {
+    std.bytes.to_str(bytes) ?? ""
+}
+
+/// Joins `a . b` into one word, also across spaces and lines, and reads `r#name` as `name`.
+priv fn read_name(mut r: Reader, src: [u8]) {
+    let line = r.line
+    let name: str = ""
+    loop {
+        if byte_is(src, r.at, 'r') && byte_is(src, r.at + 1, '#') { r.at = r.at + 2 }
+        let from = r.at
+        while r.at < src.len() && is_name_byte(src[r.at]) { r.at = r.at + 1 }
+        name.push(text_of(src[from..r.at]))
+        let dot = skip_space(src, r.at)
+        if !byte_is(src, dot, '.') { break }
+        let next = skip_space(src, dot + 1)
+        if next >= src.len() || !is_name_byte(src[next]) { break }
+        name.push(".")
+        // The line of a name is where it starts, but the reader must still count the lines inside it.
+        while r.at < next { step(mut r, src) }
+    }
+    r.words.push(Word { text: name, line })
+}
+
+priv fn skip_space(src: [u8], from: u64) -> u64 {
+    let at = from
+    while at < src.len() && std.text.is_ascii_space(src[at]) { at = at + 1 }
+    at
+}
+
+/// Skips a text, but reads the code inside `${ .. }`, which runs like any other code.
+priv fn read_text(mut r: Reader, src: [u8]) {
+    let block = byte_is(src, r.at + 1, '"') && byte_is(src, r.at + 2, '"')
+    r.at = r.at + (if block { 3 } else { 1 })
+    while r.at < src.len() {
+        let b = src[r.at]
+        if b == '\\' || (b == '$' && byte_is(src, r.at + 1, '$')) {
+            r.at = r.at + 1
+            step(mut r, src)
+        } else if b == '$' && byte_is(src, r.at + 1, '{') {
+            r.at = r.at + 2
+            read_code(mut r, src, true)
+        } else if b == '"' && !block {
+            r.at = r.at + 1
+            return
+        } else if b == '"' && byte_is(src, r.at + 1, '"') && byte_is(src, r.at + 2, '"') {
+            r.at = r.at + 3
+            return
+        } else {
+            step(mut r, src)
+        }
+    }
+}
+
+/// The number of `#` between an `r` and the quote of a raw text, or `.None` if it is not one.
+priv fn raw_text_hashes(src: [u8], from: u64) -> Option<u64> {
+    let at = from
+    while byte_is(src, at, '#') { at = at + 1 }
+    if byte_is(src, at, '"') { .Some(at - from) } else { .None }
+}
+
+priv fn skip_raw_text(mut r: Reader, src: [u8], hashes: u64) {
+    r.at = r.at + 2 + hashes
+    while r.at < src.len() {
+        if src[r.at] == '"' {
+            let closing: u64 = 0
+            while closing < hashes && byte_is(src, r.at + 1 + closing, '#') { closing = closing + 1 }
+            if closing == hashes {
+                r.at = r.at + 1 + hashes
+                return
+            }
+        }
+        step(mut r, src)
+    }
+}
