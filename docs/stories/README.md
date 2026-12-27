@@ -20,7 +20,7 @@ daily work.
 | 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | In review |
 | 10 | [S009](009-cursors.md) | Different text cursors | S008 | M | In review |
 | 11 | [S010](010-mouse-pointer.md) | A fitting mouse pointer | S008 | S | In review |
-| 12 | [S011](011-copy-and-paste.md) | Select, copy and paste | S007, S010 | L | Confirmed |
+| 12 | [S011](011-copy-and-paste.md) | Select, copy and paste | S007, S010 | L | In review |
 | 13 | [S012](012-mouse-in-programs.md) | Programs can use the mouse | S011 | S | Confirmed |
 | 14 | [S013](013-text-styles.md) | Bold, italic, underlines and line drawing | S008 | M | Confirmed |
 | 15 | [S014](014-wide-characters.md) | Wide characters, fallback fonts and emoji | S013 | L | Confirmed |

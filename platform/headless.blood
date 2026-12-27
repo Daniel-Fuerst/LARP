@@ -80,6 +80,7 @@ pub fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { 
 pub struct Hands { priv display: u64, priv input: u64 }
 
 priv const FAKE_INPUT_AUTHENTICATE: u32 = 0
+priv const FAKE_INPUT_BUTTON: u32 = 2
 priv const FAKE_INPUT_AXIS: u32 = 3
 priv const FAKE_INPUT_MOVE_TO: u32 = 9
 priv const FAKE_INPUT_KEY: u32 = 10
@@ -113,6 +114,13 @@ pub fn lend_hands(c: Compositor) -> Option<Hands> needs { Native, Wayland } {
 /// Presses or lets go of a key, by its number in the kernel.
 pub fn Hands.key(h: Hands, code: u32, is_down: bool) needs { Wayland } {
     send(h.input, FAKE_INPUT_KEY, [code.to_u64(), if is_down { 1 } else { 0 }])
+    let _ = Wayland.wl_display_flush(h.display)
+}
+
+/// Presses or lets go of a button of the mouse.
+pub fn Hands.press(h: Hands, button: MouseButton, is_down: bool) needs { Wayland } {
+    let number: u64 = match button { .Left => 0x110, .Right => 0x111, .Middle => 0x112 }
+    send(h.input, FAKE_INPUT_BUTTON, [number, if is_down { 1 } else { 0 }])
     let _ = Wayland.wl_display_flush(h.display)
 }
 

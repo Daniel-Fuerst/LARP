@@ -28,6 +28,7 @@ priv fn set_private_modes(mut t: Terminal, on: bool) {
             }
             1048 => if on { save_cursor(mut t) } else { restore_cursor(mut t) }
             1049 => switch_with_cursor(mut t, on)
+            2004 => t.marks_paste = on
             _ => {}
         }
     }
@@ -38,6 +39,7 @@ priv fn set_private_modes(mut t: Terminal, on: bool) {
 priv fn show_screen(mut t: Terminal, alternate: bool) {
     if t.is_alternate == alternate { return }
     let _ = t.show_newest()
+    let _ = t.clear_selection()
     t.is_alternate = alternate
     // A program that forgets to give the cursor back does so on the alternate screen.
     if alternate { t.earlier_wish = t.cursor_wish } else { t.cursor_wish = t.earlier_wish }
@@ -79,6 +81,8 @@ priv fn reset(mut t: Terminal) {
     soft_reset(mut t)
     t.hidden_saved = saved_home()
     t.feeds_new_line = false
+    t.marks_paste = false
+    let _ = t.clear_selection()
     t.last_character = 0
     set_default_tab_stops(mut t)
     return_all_colours(mut t.colours)

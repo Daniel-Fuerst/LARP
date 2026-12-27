@@ -39,6 +39,8 @@ priv struct Parser {
     /// The text of an operating system command.
     text: std.bytes.Bytes
     is_text_too_long: bool
+    /// Programs may set the clipboard, which takes longer commands.
+    allows_clipboard: bool
     /// `ESC` ended the text. If a backslash follows, the command is complete.
     has_command: bool
     ends_with_bell: bool
@@ -46,6 +48,8 @@ priv struct Parser {
 
 /// Longer commands are dropped.
 priv const MAX_COMMAND: u64 = 4096
+/// Bytes of a command that sets the clipboard, if the user allows that.
+priv const MAX_CLIPBOARD_COMMAND: u64 = 1400000
 
 priv const GROUND: u8 = 0
 priv const ESCAPE: u8 = 1
@@ -126,6 +130,7 @@ priv fn new_parser() -> Parser {
         state: GROUND, utf8: Utf8Reader {}, marker: 0, intermediate: 0, final: 0
         parameters: [0; 32], count: 0, is_full: false, colons: 0
         text: std.bytes.Bytes.with_capacity(MAX_COMMAND), is_text_too_long: false
+        allows_clipboard: false
         has_command: false, ends_with_bell: false
     }
 }
@@ -219,7 +224,9 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
         p.has_command = false
         return p.finish_command(false)
     } else if action == COLLECT_TEXT {
-        if p.text.len() < MAX_COMMAND { p.text.push_byte(b) } else { p.is_text_too_long = true }
+        if p.text.len() < MAX_COMMAND || may_be_longer(p) {
+            p.text.push_byte(b)
+        } else { p.is_text_too_long = true }
     } else if action == START_COMMAND {
         p.text.clear()
         p.is_text_too_long = false
@@ -233,6 +240,12 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
         p.intermediate = if p.intermediate == 0 { b } else { 0xff }
     }
     .End
+}
+
+@inline(never)
+priv fn may_be_longer(p: Parser) -> bool {
+    p.allows_clipboard && p.text.len() < MAX_CLIPBOARD_COMMAND
+        && p.text.view_of()[0..3] == std.bytes.of_str("52;").view_of()
 }
 
 priv fn Parser.finish_command(mut p: Parser, with_bell: bool) -> Event {

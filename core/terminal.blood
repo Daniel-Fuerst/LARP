@@ -61,6 +61,13 @@ pub struct Terminal {
     /// The cursor a program asked for, and what it was before the alternate screen.
     priv cursor_wish: Option<CursorStyle>
     priv earlier_wish: Option<CursorStyle>
+    priv selection: Option<Selection>
+    /// One number for the text of each selected row that was on the screen at the last look, see
+    /// `check_selection`. There is room for all rows of the screen.
+    priv selected_texts: Vec<u64>
+    /// The program tells pasted text from typed text.
+    priv marks_paste: bool
+    priv clipboard_wish: Option<ClipboardWish>
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -94,7 +101,8 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
         sends_cursor_keys: false, scrolled: 0, is_view_changed: false
         replies: std.bytes.Bytes.with_capacity(MAX_REPLIES), colours: new_colours(dark_theme())
-        cursor_wish: .None, earlier_wish: .None
+        cursor_wish: .None, earlier_wish: .None, selection: .None
+        selected_texts: Vec.with_capacity<u64>(h), marks_paste: false, clipboard_wish: .None
     }
     set_default_tab_stops(mut t)
     t
@@ -158,6 +166,7 @@ pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
             .Command => run_command(mut t)
         }
     }
+    if t.selection.is_some() { check_selection(mut t) }
 }
 
 // Printing

@@ -1,0 +1,35 @@
+namespace larp.render
+
+test "S011 selected text has the colours of the theme" {
+    let t = terminal_with(3, 1, "A\u{1b}[31mA\u{1b}[?25l")
+    let theme = test_theme()
+    theme.selection = 0x00ff00
+    theme.selection_text = 0x0000ff
+    let p = Painter.new(test_painter(3, 1).layout(), move theme)
+    t.start_selection(0, 1, .Character)
+    t.extend_selection(0, 2)
+    assert draw_with_test_font(mut p, mut t)
+    let names = [
+        (0x000000u32, "."), (0xffffffu32, "W"), (0x00ff00u32, "S"), (0x0000ffu32, "T")
+    ]
+    assert picture_of(p, names)[3] == ".WWW.TTTSSSSS."
+    assert picture_of(p, names)[5] == ".....SSSSSSSS."
+    assert t.clear_selection()
+    assert draw_with_test_font(mut p, mut t)
+    assert picture_of(p, names)[5] == ".............."
+}
+
+test "S011 a question has other colours than a message" {
+    let t = terminal_with(4, 4, "\u{1b}[?25l")
+    let theme = test_theme()
+    theme.notice = 0x00ff00
+    theme.question = 0x0000ff
+    let p = Painter.new(test_painter(4, 4).layout(), move theme)
+    let names = [(0x000000u32, "."), (0x00ff00u32, "N"), (0x0000ffu32, "Q")]
+    p.ask(" ")
+    assert draw_with_test_font(mut p, mut t)
+    assert picture_of(p, names)[17].starts_with("QQ")
+    p.show_notice(" ")
+    assert draw_with_test_font(mut p, mut t)
+    assert picture_of(p, names)[17].starts_with("NN")
+}

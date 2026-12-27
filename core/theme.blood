@@ -25,6 +25,9 @@ pub struct Theme {
     /// Messages of LARP at the lower edge of the window.
     pub notice: u32
     pub notice_text: u32
+    /// The question before several lines are pasted.
+    pub question: u32
+    pub question_text: u32
     /// Space between the text and the edge of the window.
     pub padding: u64
 }
@@ -46,7 +49,7 @@ pub fn dark_theme() -> Theme {
         cursor: 0x6ea3f7, cursor_text: 0x16181d, cursor_thickness: 2
         selection: 0x2f4467, selection_text: 0xd5d9e3
         indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
-        notice_text: 0xf6e7bd, padding: 8
+        notice_text: 0xf6e7bd, question: 0x57272c, question_text: 0xfbd9dc, padding: 8
     }
 }
 
@@ -59,7 +62,8 @@ pub fn light_theme() -> Theme {
             0x6b7280, 0xd94862, 0x4c9a3b, 0xb07908, 0x3b7de6, 0x9d5ad9, 0x1f9297, 0xe4e7ec
         ]
         cursor: 0x2563c9, cursor_text: 0xfafbfc, selection: 0xcfe0fb, selection_text: 0x2b303b
-        indicator: 0x9aa3b5, notice: 0xfbe6a9, notice_text: 0x3b2f0b, ..dark_theme()
+        indicator: 0x9aa3b5, notice: 0xfbe6a9, notice_text: 0x3b2f0b
+        question: 0xf9d3d6, question_text: 0x4a1218, ..dark_theme()
     }
 }
 
@@ -108,6 +112,8 @@ priv fn theme_from(mut r: ValueReader) -> Theme {
         indicator_length: read_whole(mut r, "indicator.length", d.indicator_length, 1, 1000)
         notice: read_colour(mut r, "notice.background", d.notice)
         notice_text: read_colour(mut r, "notice.text", d.notice_text)
+        question: read_colour(mut r, "question.background", d.question)
+        question_text: read_colour(mut r, "question.text", d.question_text)
         padding: read_whole(mut r, "window.padding", d.padding, 0, 200)
     }
 }

@@ -12,7 +12,7 @@ Package {
             "getuid", "getpid", "mkdir", "getpwuid", "strlen", "realloc", "memcpy"
             "larp_on_event", "larp_event_callback", "larp_interface"
             "larp_interface_name", "FT_*", "xkb_*", "Fc*", "wl_display_*", "wl_proxy_*"
-            "clock_gettime", "epoll_create1", "epoll_ctl", "epoll_wait", "memfd_create"
+            "clock_gettime", "epoll_create1", "epoll_ctl", "epoll_wait", "memfd_create", "pipe2"
             "ftruncate", "mmap", "munmap", "inotify_init1", "inotify_add_watch"
         ]
         linux: Link {
@@ -20,6 +20,7 @@ Package {
                 "vendor/addresses.c", "vendor/xdg-shell.c", "vendor/viewporter.c"
                 "vendor/fractional-scale-v1.c", "vendor/xdg-decoration-unstable-v1.c"
                 "vendor/fake-input.c", "vendor/cursor-shape-v1.c", "vendor/tablet-v2.c"
+                "vendor/primary-selection-unstable-v1.c"
             ]
             libs: ["wayland-client", "freetype", "fontconfig", "xkbcommon"]
         }

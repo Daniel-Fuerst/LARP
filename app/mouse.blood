@@ -1,0 +1,91 @@
+// What the buttons of the mouse do: selecting text, and pasting with the middle one.
+namespace larp.app
+
+/// Selecting beyond the edge of the text scrolls one step in this time, in nanoseconds. The further
+/// away the mouse is, the more rows a step has.
+priv const SCROLL_TIME: u64 = 40000000
+priv const MAX_SCROLL_ROWS: i64 = 10
+
+/// Text is being selected with the button held.
+@derive(Copy)
+priv struct Drag {
+    x: i64
+    y: i64
+    /// When to scroll next, while the mouse is above or below the text.
+    scroll_at: Option<u64>
+}
+
+/// The cell at a place of the window, or the nearest one.
+priv fn cell_at(s: Session, x: i64, y: i64) -> (u64, u64) {
+    let l = s.painter.layout()
+    let margin = l.padding.to_i64()
+    let row = std.num.max(y - margin, 0).to_u64() / l.cell_height
+    let column = std.num.max(x - margin, 0).to_u64() / l.cell_width
+    (std.num.min(row, s.terminal.rows() - 1), std.num.min(column, s.terminal.columns() - 1))
+}
+
+priv fn use_button(mut s: Session, press: larp.platform.ButtonPress)
+    needs { larp.platform.Desktop } {
+    match press.button {
+        .Left => if press.is_down { start_selecting(mut s, press) } else { finish_selecting(mut s) }
+        .Middle => if press.is_down { let _ = s.window.request_text(.Selected) }
+        .Right => {}
+    }
+}
+
+priv fn start_selecting(mut s: Session, press: larp.platform.ButtonPress) {
+    let (row, column) = cell_at(s, press.x, press.y)
+    let by: larp.core.SelectBy = match s.clicks.add(press.time, row, column) {
+        1 => .Character
+        2 => .Word
+        _ => .Line
+    }
+    s.terminal.start_selection(row, column, by)
+    s.drag = .Some(Drag { x: press.x, y: press.y, scroll_at: .None })
+}
+
+/// The selected text is there for the middle button at once, as usual on Linux.
+priv fn finish_selecting(mut s: Session) needs { larp.platform.Desktop } {
+    if s.drag.is_none() { return }
+    s.drag = .None
+    if s.terminal.has_selection() {
+        let _ = s.window.offer_text(.Selected, s.terminal.selected_text())
+    }
+}
+
+priv fn move_pointer(mut s: Session, x: i64, y: i64) {
+    s.is_typing = false
+    let .Some(drag) = s.drag else { return }
+    let (row, column) = cell_at(s, x, y)
+    s.terminal.extend_selection(row, column)
+    let due = if rows_beyond(s, y) == 0 { Option<u64>.None } else {
+        Option.Some(drag.scroll_at ?? std.perf.now_ns())
+    }
+    s.drag = .Some(Drag { x, y, scroll_at: due })
+}
+
+/// How many rows to scroll for a mouse at this height: up is positive, zero is on the text.
+priv fn rows_beyond(s: Session, y: i64) -> i64 {
+    let l = s.painter.layout()
+    let top = l.padding.to_i64()
+    let cell = l.cell_height.to_i64()
+    let bottom = top + s.terminal.rows().to_i64() * cell
+    if y < top { return std.num.min((top - y) / cell + 1, MAX_SCROLL_ROWS) }
+    if y >= bottom { return -std.num.min((y - bottom) / cell + 1, MAX_SCROLL_ROWS) }
+    0
+}
+
+priv fn scroll_selection_if_due(mut s: Session) {
+    let .Some(drag) = s.drag else { return }
+    let .Some(due) = drag.scroll_at else { return }
+    let now = std.perf.now_ns()
+    if now < due { return }
+    if s.terminal.scroll_view(rows_beyond(s, drag.y)) {
+        let (row, column) = cell_at(s, drag.x, drag.y)
+        s.terminal.extend_selection(row, column)
+        s.drag = .Some(Drag { scroll_at: .Some(now + SCROLL_TIME), ..drag })
+    } else {
+        // The end. The next movement tries again.
+        s.drag = .Some(Drag { scroll_at: .None, ..drag })
+    }
+}

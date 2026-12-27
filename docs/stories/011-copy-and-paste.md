@@ -1,6 +1,6 @@
 # S011: Select, copy and paste
 
-- **Status:** Confirmed · **Order:** 12 · **Depends on:** S007, S010
+- **Status:** In review · **Order:** 12 · **Depends on:** S007, S010
 
 ## Story
 
@@ -46,3 +46,8 @@ As a user, I want to select text with the mouse and copy and paste it safely.
 ## Notes
 
 - The question is a new visible element with its own theme values.
+- Escape and Enter answer the question. Other keys do nothing meanwhile and do not reach the program.
+- Pasted text loses all control characters except Tab and line breaks, with or without marks.
+- A text of more than 1,000,000 bytes is not pasted, and LARP says so.
+- Another size of the window or a change to the other screen removes the selection.
+- As usual on Wayland, a copied text is gone when its window closes, unless the desktop keeps clipboards.

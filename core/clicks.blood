@@ -1,0 +1,26 @@
+// Counts clicks that belong together.
+namespace larp.core
+
+/// Later clicks start anew, in milliseconds.
+priv const CLICK_TIME: u64 = 400
+
+@derive(Copy)
+pub struct Clicks {
+    priv count: u64 = 0
+    priv time: u64 = 0
+    priv row: u64 = 0
+    priv column: u64 = 0
+}
+
+pub fn no_clicks() -> Clicks { Clicks {} }
+
+/// One, two or three for this click. After three it starts again. `time` is in milliseconds.
+pub fn Clicks.add(mut c: Clicks, time: u64, row: u64, column: u64) -> u64 {
+    let belongs = c.count > 0 && time >= c.time && time - c.time <= CLICK_TIME && row == c.row
+        && column <= c.column + 1 && column + 1 >= c.column
+    c.count = if belongs { c.count % 3 + 1 } else { 1 }
+    c.time = time
+    c.row = row
+    c.column = column
+    c.count
+}

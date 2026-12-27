@@ -5,8 +5,25 @@ namespace larp.platform
 /// One notch of a mouse wheel in `WindowEvent.WheelTurned`. Fine wheels send parts of it.
 pub const NOTCH: i32 = 120
 
+@derive(Copy, Eq, Show)
+pub enum MouseButton { Left, Middle, Right }
+
+/// A button was pressed or let go, at a place as in `WindowEvent.PointerMoved`.
+@derive(Copy, Eq, Show)
+pub struct ButtonPress {
+    pub button: MouseButton
+    pub is_down: bool
+    pub x: i64
+    pub y: i64
+    /// In milliseconds, only to compare with other presses.
+    pub time: u64
+}
+
 @derive(Copy)
 priv struct Pointer {
+    /// In pixels of the display.
+    x: i64 = 0
+    y: i64 = 0
     object: u64 = 0
     /// Since the last frame of events: parts of notches, and the way on a touchpad in 256th of a
     /// logical pixel. Down is positive.
@@ -78,11 +95,30 @@ priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs 
             w.pointer.serial = object_argument(w.words, e, 0) & 0xffffffff
             // The shape does not outlive a visit to another window.
             w.pointer.told = .None
+            place_pointer(mut w, e, 2)
             tell_pointer(mut w)
         }
         1 => w.pointer.serial = 0
-        // Motion.
-        2 => return .Some(.PointerMoved)
+        // Motion: time, place.
+        2 => {
+            place_pointer(mut w, e, 1)
+            return .Some(.PointerMoved { x: w.pointer.x, y: w.pointer.y })
+        }
+        // Button: serial, time, button, state.
+        3 => {
+            w.input_serial = object_argument(w.words, e, 0) & 0xffffffff
+            // Numbers of the kernel.
+            let button: MouseButton = match number_argument(w.words, e, 2) {
+                0x110 => .Left
+                0x111 => .Right
+                0x112 => .Middle
+                _ => return .None
+            }
+            return .Some(.ButtonChanged { press: ButtonPress {
+                button, is_down: number_argument(w.words, e, 3) != 0, x: w.pointer.x
+                y: w.pointer.y, time: object_argument(w.words, e, 1) & 0xffffffff
+            } })
+        }
         // Axis: time, axis, way.
         4 => if number_argument(w.words, e, 1) == VERTICAL {
             w.pointer.way = add_way(w.pointer.way, number_argument(w.words, e, 2))
@@ -100,6 +136,13 @@ priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs 
         _ => {}
     }
     .None
+}
+
+/// The arguments `i` and the next are a place in 256th of logical pixels.
+priv fn place_pointer(mut w: Window, e: RawEvent, i: u64) {
+    let scale = w.scale.to_f64() / SCALE_ONE.to_f64() / 256.0
+    w.pointer.x = (number_argument(w.words, e, i).to_f64() * scale).floor().to_i64()
+    w.pointer.y = (number_argument(w.words, e, i + 1).to_f64() * scale).floor().to_i64()
 }
 
 /// Adds without ever leaving the range of the numbers.

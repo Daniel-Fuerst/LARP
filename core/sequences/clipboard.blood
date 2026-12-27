@@ -1,0 +1,35 @@
+// Programs that set the clipboard (OSC 52), for example over SSH. It only works if the user allowed
+// it. Reading the clipboard is never possible, because it may hold a password.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum ClipboardKind {
+    /// For copying and pasting with keys.
+    Copied
+    /// The text that was selected last, for the middle button.
+    Selected
+}
+
+pub struct ClipboardWish { pub kind: ClipboardKind, pub text: str }
+
+pub fn Terminal.allow_clipboard(mut t: Terminal, on: bool) { t.parser.allows_clipboard = on }
+
+/// What a program wants in the clipboard, once.
+pub fn Terminal.take_clipboard_wish(mut t: Terminal) -> Option<ClipboardWish> {
+    std.mem.replace(mut t.clipboard_wish, .None)
+}
+
+priv fn clipboard_command(mut t: Terminal, start: u64) {
+    if !t.parser.allows_clipboard { return }
+    let at = start
+    let (from, to) = next_field(t.parser.text.view_of(), mut at)
+    let kind = t.parser.text.view_of()[from..to]
+    if at > t.parser.text.len() { return }
+    let content = t.parser.text.view_of()[at..]
+    let .Some(bytes) = from_base64(content) else { return }
+    let text = std.bytes.to_str(bytes) ?? { return }
+    if text.is_empty() { return }
+    let is_selected = kind.len() > 0 && kind[0] == 'p'
+    let target: ClipboardKind = if is_selected { .Selected } else { .Copied }
+    t.clipboard_wish = .Some(ClipboardWish { kind: target, text })
+}

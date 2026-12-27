@@ -14,7 +14,7 @@ priv fn in_c(words: [u64]) -> u64 needs { Native } {
 }
 
 test "S003 events keep their numbers, texts and arrays" {
-    provide { System, std.Unsafe, std.mem.Arena } {
+    provide { System, Wayland, std.Unsafe, std.mem.Arena } {
         let queue: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(in_c([0, 0, 0]))
         // Three numbers of 32 bits.
         let numbers = in_c([(8u64 << 32) | 7, 9])

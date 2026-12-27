@@ -1,0 +1,308 @@
+// The two clipboards of Wayland: what was copied, and what was selected last. Their text goes
+// through pipes to and from other programs, which can be slow or never answer. So nothing here
+// waits: every turn of the event loop moves as much as is possible at once.
+namespace larp.platform
+
+/// Texts that LARP has or wants, and the transfers under way.
+priv struct Clipboard {
+    copied: Channel = Channel {}
+    selected: Channel = Channel {}
+    offers: Vec<Offer> = []
+    sources: Vec<Source> = []
+    outgoing: Vec<Outgoing> = []
+    incoming: Option<Incoming> = .None
+    /// Watches all pipes for the event loop. Negative without the help of the system.
+    watcher: i32 = -1
+}
+
+@derive(Copy)
+priv struct Channel {
+    device: u64 = 0
+    /// What another program, or LARP itself, has to give. Zero for nothing.
+    offer: u64 = 0
+}
+
+/// Something that another program offers. Kinds of data are only kept as the best known one.
+@derive(Copy)
+priv struct Offer { object: u64, kind: larp.core.ClipboardKind, best: Option<u64> }
+
+/// A text that LARP offers.
+priv struct Source { object: u64, kind: larp.core.ClipboardKind, text: str }
+
+priv struct Outgoing { file: i32, text: str, sent: u64 }
+
+priv struct Incoming { file: i32, bytes: Vec<u8> }
+
+pub enum Received {
+    Text { text: str }
+    TooLarge
+    /// The other program sent something that is no UTF-8 text.
+    NotText
+}
+
+/// The names under which programs offer text, the best first. Old X11 programs know the short ones.
+priv const TEXT_KINDS: [str; 5] = [
+    "text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"
+]
+
+/// More programs than this do not ask at the same time.
+priv const MAX_OUTGOING: u64 = 16
+
+// Numbers of requests and events. The same thing has other numbers in the two protocols.
+priv const MANAGER_CREATE_SOURCE: u32 = 0
+priv const MANAGER_GET_DEVICE: u32 = 1
+priv const SOURCE_OFFER: u32 = 0
+priv const SOURCE_DESTROY: u32 = 1
+
+@derive(Copy)
+priv struct ClipboardNumbers {
+    set_selection: u32, receive: u32, destroy_offer: u32, selection: u32, send: u32, cancelled: u32
+}
+
+priv fn numbers_of(kind: larp.core.ClipboardKind) -> ClipboardNumbers {
+    match kind {
+        .Copied => ClipboardNumbers {
+            set_selection: 1, receive: 1, destroy_offer: 2, selection: 5, send: 1, cancelled: 2
+        }
+        .Selected => ClipboardNumbers {
+            set_selection: 0, receive: 0, destroy_offer: 1, selection: 1, send: 0, cancelled: 1
+        }
+    }
+}
+
+priv fn channel(w: Window, kind: larp.core.ClipboardKind) -> Channel {
+    if kind == .Copied { w.clipboard.copied } else { w.clipboard.selected }
+}
+
+priv fn open_clipboard(mut w: Window) needs { System, Wayland } {
+    // Writing to a program that is gone gives an error then, instead of ending LARP.
+    let _ = System.signal(SIGPIPE, IGNORE_SIGNAL)
+    w.clipboard.watcher = try { System.epoll_create1(O_CLOEXEC)? } catch {
+        std.os.Errno { .. } => -1
+    }
+    let g = w.globals
+    if g.seat == 0 { return }
+    let arguments = [0u64, g.seat]
+    if g.clipboards != 0 {
+        w.clipboard.copied.device =
+            create(g.clipboards, MANAGER_GET_DEVICE, .DataDevice, arguments, w.queue)
+    }
+    if g.selections != 0 {
+        w.clipboard.selected.device =
+            create(g.selections, MANAGER_GET_DEVICE, .SelectionDevice, arguments, w.queue)
+    }
+}
+
+priv fn close_clipboard(move c: Clipboard) needs { System } {
+    for o in c.outgoing { let _ = System.close(o.file) }
+    if c.incoming is .Some(i) { let _ = System.close(i.file) }
+    if c.watcher >= 0 { let _ = System.close(c.watcher) }
+}
+
+/// Offers a text to all programs, until another one offers something. False if that is not
+/// possible.
+pub fn Window.offer_text(mut w: Window, kind: larp.core.ClipboardKind, text: str) -> bool
+    needs { Wayland } {
+    let device = channel(w, kind).device
+    if device == 0 { return false }
+    let (manager, table) = match kind {
+        .Copied => (w.globals.clipboards, Interface.DataSource)
+        .Selected => (w.globals.selections, Interface.SelectionSource)
+    }
+    let source = create(manager, MANAGER_CREATE_SOURCE, table, [0], w.queue)
+    if source == 0 { return false }
+    provide { std.mem.Arena } {
+        for name in TEXT_KINDS {
+            send(source, SOURCE_OFFER, [(std.ffi.CStr.from_str(name) ?? c"").as_ptr()])
+        }
+    }
+    // The compositor checks with the number that the user did something in this window.
+    send(device, numbers_of(kind).set_selection, [source, w.input_serial])
+    w.clipboard.sources.push(Source { object: source, kind, text: text.clone() })
+    true
+}
+
+/// Asks for the text of a clipboard. It arrives later from `move_texts`. False if there is none.
+pub fn Window.request_text(mut w: Window, kind: larp.core.ClipboardKind) -> bool
+    needs { System, Wayland } {
+    let object = channel(w, kind).offer
+    let best: Option<u64> = .None
+    for o in w.clipboard.offers { if o.object == object { best = o.best } }
+    let .Some(name) = best else { return false }
+    let ends = [0i32; 2]
+    let is_open = try {
+        let _ = System.pipe2(mut ends, O_CLOEXEC)?
+        System.fcntl(ends[0], F_SETFL, O_RDONLY | O_NONBLOCK)? >= 0
+    } catch { std.os.Errno { .. } => false }
+    if !is_open { return false }
+    provide { std.mem.Arena } {
+        let text = std.ffi.CStr.from_str(TEXT_KINDS[name]) ?? c""
+        send(object, numbers_of(kind).receive, [text.as_ptr(), signed(ends[1])])
+    }
+    // The other end belongs to the program that offers the text. Its closing is the end.
+    let _ = Wayland.wl_display_flush(w.display)
+    let _ = System.close(ends[1])
+    stop_receiving(mut w.clipboard)
+    watch_pipe(w.clipboard, ends[0], EPOLLIN)
+    w.clipboard.incoming = .Some(Incoming { file: ends[0], bytes: [] })
+    true
+}
+
+priv fn watch_pipe(c: Clipboard, file: i32, events: u32) needs { System } {
+    let _ = try {
+        watch_file(c.watcher, EPOLL_CTL_ADD, file, 0, events)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Another program may still have the same pipe open, so closing alone would not end the watching.
+priv fn close_pipe(c: Clipboard, file: i32) needs { System } {
+    let _ = try {
+        watch_file(c.watcher, EPOLL_CTL_DEL, file, 0, 0)?
+        true
+    } catch { std.os.Errno { .. } => false }
+    let _ = System.close(file)
+}
+
+priv fn stop_receiving(mut c: Clipboard) needs { System } {
+    if c.incoming is .Some(old) { close_pipe(c, old.file) }
+    c.incoming = .None
+}
+
+/// Moves as much text through the pipes as goes without waiting. Gives a text that is complete.
+pub fn Window.move_texts(mut w: Window) -> Option<Received> needs { System } {
+    let i = w.clipboard.outgoing.len()
+    while i > 0 {
+        i = i - 1
+        if !send_part(mut w.clipboard.outgoing[i]) { continue }
+        close_pipe(w.clipboard, w.clipboard.outgoing[i].file)
+        drop_at(mut w.clipboard.outgoing, i)
+    }
+    if w.clipboard.incoming.is_none() { return .None }
+    receive_part(mut w.clipboard)
+}
+
+/// Removes an item that exists. The order does not matter.
+priv fn drop_at<T>(mut items: Vec<T>, i: u64) {
+    items.swap(i, items.len() - 1)
+    items.truncate(items.len() - 1)
+}
+
+/// True if this transfer is over: all is sent, or the other program does not want any more.
+priv fn send_part(mut o: Outgoing) -> bool needs { System } {
+    let bytes = std.bytes.of_str(o.text)
+    while o.sent < bytes.len() {
+        // In portions, so that one fast program does not keep LARP busy.
+        let n = try { System.write(o.file, bytes[o.sent..bytes.len()])? } catch {
+            std.os.Errno { code } => {
+                return code != std.os.EAGAIN && code != std.os.EINTR
+            }
+        }
+        if n <= 0 { return true }
+        o.sent = o.sent + n.to_u64()
+    }
+    true
+}
+
+priv fn receive_part(mut c: Clipboard) -> Option<Received> needs { System } {
+    let part: [u8; 16384] = [0; 16384]
+    let .Some(incoming) = std.mem.replace(mut c.incoming, .None) else { return .None }
+    // A few portions for each turn, so that keys are never late.
+    for _ in 0..16 {
+        let n = try { System.read(incoming.file, mut part)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN || code == std.os.EINTR { break }
+                0
+            }
+        }
+        if n <= 0 {
+            close_pipe(c, incoming.file)
+            return .Some(match try std.bytes.to_str(incoming.bytes) {
+                .Ok(text) => .Text { text }
+                .Err(_) => .NotText
+            })
+        }
+        for b in part[0..n.to_u64()] { incoming.bytes.push(b) }
+        if incoming.bytes.len() > larp.core.MAX_PASTE {
+            close_pipe(c, incoming.file)
+            return .Some(.TooLarge)
+        }
+    }
+    c.incoming = .Some(move incoming)
+    .None
+}
+
+// Events
+
+/// False if the event is not about the clipboards.
+priv fn handle_clipboard(mut w: Window, e: RawEvent) -> bool needs { System, Wayland } {
+    if e.object == w.clipboard.copied.device {
+        // Dragging something over the window (event 1) brings an offer, too. LARP does not take
+        // it, but the object has to go. That happens with the next selection.
+        handle_device(mut w, .Copied, e)
+        return true
+    }
+    if e.object == w.clipboard.selected.device {
+        handle_device(mut w, .Selected, e)
+        return true
+    }
+    for i in 0..w.clipboard.offers.len() {
+        if w.clipboard.offers[i].object != e.object { continue }
+        if e.number == 0 { note_kind(mut w.clipboard.offers[i], text_argument(w.words, e, 0)) }
+        return true
+    }
+    for i in 0..w.clipboard.sources.len() {
+        if w.clipboard.sources[i].object != e.object { continue }
+        let numbers = numbers_of(w.clipboard.sources[i].kind)
+        if e.number == numbers.send {
+            start_sending(mut w, i, number_argument(w.words, e, 1))
+        } else if e.number == numbers.cancelled {
+            drop_at(mut w.clipboard.sources, i)
+            destroy(e.object, SOURCE_DESTROY)
+        }
+        return true
+    }
+    false
+}
+
+priv fn note_kind(mut o: Offer, name: str) {
+    for i in 0..TEXT_KINDS.len() {
+        if TEXT_KINDS[i] == name && i < (o.best ?? TEXT_KINDS.len()) { o.best = .Some(i) }
+    }
+}
+
+priv fn handle_device(mut w: Window, kind: larp.core.ClipboardKind, e: RawEvent)
+    needs { Wayland } {
+    let object = object_argument(w.words, e, 0)
+    if e.number == 0 {
+        w.clipboard.offers.push(Offer { object, kind, best: .None })
+        return
+    }
+    if e.number != numbers_of(kind).selection { return }
+    // Everything offered before is outdated.
+    let i = w.clipboard.offers.len()
+    while i > 0 {
+        i = i - 1
+        let old = w.clipboard.offers[i]
+        if old.kind != kind || old.object == object { continue }
+        destroy(old.object, numbers_of(kind).destroy_offer)
+        drop_at(mut w.clipboard.offers, i)
+    }
+    if kind == .Copied { w.clipboard.copied.offer = object } else {
+        w.clipboard.selected.offer = object
+    }
+}
+
+/// Another program wants the text of source `i` in this pipe.
+priv fn start_sending(mut w: Window, i: u64, file: i32) needs { System } {
+    let is_ready = try { System.fcntl(file, F_SETFL, O_WRONLY | O_NONBLOCK)? >= 0 } catch {
+        std.os.Errno { .. } => false
+    }
+    if !is_ready || w.clipboard.outgoing.len() >= MAX_OUTGOING {
+        let _ = System.close(file)
+        return
+    }
+    watch_pipe(w.clipboard, file, EPOLLOUT)
+    let text = w.clipboard.sources[i].text.clone()
+    w.clipboard.outgoing.push(Outgoing { file, text, sent: 0 })
+}

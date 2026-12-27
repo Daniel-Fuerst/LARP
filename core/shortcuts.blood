@@ -5,6 +5,7 @@ namespace larp.core
 pub enum Action {
     /// Look at rows further up or down, by screens.
     PageUp, PageDown
+    Copy, Paste
 }
 
 /// The action for a key, if it has one at the moment.
@@ -15,6 +16,12 @@ pub fn Terminal.action_for(t: Terminal, press: KeyPress) -> Option<Action> {
         // The alternate screen has no history, so its program gets the key.
         .PageUp => if only_shift && !t.is_alternate { .Some(.PageUp) } else { .None }
         .PageDown => if only_shift && !t.is_alternate { .Some(.PageDown) } else { .None }
+        // Without Shift both belong to the program.
+        .Character if m.ctrl && m.shift && !m.alt => match press.character {
+            'C' | 'c' => .Some(.Copy)
+            'V' | 'v' => .Some(.Paste)
+            _ => .None
+        }
         _ => .None
     }
 }

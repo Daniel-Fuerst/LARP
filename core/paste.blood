@@ -1,0 +1,47 @@
+// Text from other programs on its way into the terminal. It can come from any web page, so nothing
+// in it may act like a key other than Enter and Tab, or end the mark for pasted text early.
+namespace larp.core
+
+/// Larger texts are not pasted.
+pub const MAX_PASTE: u64 = 1000000
+
+/// The bytes the program receives. Without control characters, with Enter for each line break, and
+/// between marks if the program asked for them.
+pub fn Terminal.encode_paste(t: Terminal, text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 16)
+    if t.marks_paste { out.push_str("\u{1b}[200~") }
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        i = i + 1
+        if b == 10 || b == 13 {
+            // One Enter for the two characters that end a line on some systems.
+            if b == 13 && i < text.len() && text.byte(i) == 10 { i = i + 1 }
+            out.push_byte(13)
+        } else if b == 0xc2 && i < text.len() && text.byte(i) < 0xa0 {
+            // The control characters above ASCII, one of which stands for ESC and a bracket.
+            i = i + 1
+        } else if b == 9 || (b >= 0x20 && b != 0x7f) {
+            out.push_byte(b)
+        }
+    }
+    if t.marks_paste { out.push_str("\u{1b}[201~") }
+    out.view_of().to_vec()
+}
+
+/// Pasting this could run commands without another key press, because the program does not tell
+/// pasted text from typed text.
+pub fn Terminal.is_paste_risky(t: Terminal, text: str) -> bool {
+    !t.marks_paste && (text.contains("\n") || text.contains("\r"))
+}
+
+/// What to ask before a risky paste. Shows the first lines.
+pub fn paste_question(text: str) -> str {
+    let lines = text.replace("\r\n", "\n").replace("\r", "\n").trim_end().split("\n")
+    let shown = std.num.min(lines.len(), 5)
+    let message = "Paste ${lines.len()} ${if lines.len() == 1 { "line" } else { "lines" }}? "
+    message.push("Each one may run at once. Enter pastes, Escape does not.")
+    for line in lines[0..shown] { message.push("\n  ${shortened(line)}") }
+    if lines.len() > shown { message.push("\n  and ${lines.len() - shown} more") }
+    message
+}

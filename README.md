@@ -4,8 +4,8 @@ A fast terminal emulator for Linux on Wayland, written in [Blood](https://github
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** LARP opens a window with your shell in it, and you can type, resize it and scroll back
-([supported sequences](docs/sequences.md)).
+**State:** LARP opens a window with your shell in it, and you can type, resize it, scroll back, select, copy
+and paste ([supported sequences](docs/sequences.md), [keys and mouse](docs/keys.md)).
 
 Colours, font and more are set in text files, see [settings](docs/settings.md) and
 [theme values](docs/theming.md).

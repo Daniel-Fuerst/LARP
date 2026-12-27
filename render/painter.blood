@@ -52,6 +52,7 @@ pub struct Painter {
     /// A message of LARP and its cells, see `notice.blood`.
     priv notice_text: str
     priv notice: Vec<Vec<larp.core.Cell>>
+    priv is_question: bool
     /// The colours of the terminal in the last frame.
     priv colour_version: u64
     priv blends: Blends
@@ -61,7 +62,8 @@ pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
     Painter {
         layout, theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
         cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
-        cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None, notice_text: "", notice: []
+        cursor: .None, cursor_shape: .Some(.Block), is_all_changed: true, indicator: .None
+        notice_text: "", notice: [], is_question: false
         colour_version: 0, blends: new_blends()
     }
 }
@@ -154,7 +156,12 @@ pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
     }
     for row in 0..rows_shown(p, t) {
         if !is_row_due(p, t, row) { continue }
-        for column in 0..columns_shown(p, t) { draw_cell(mut p, t, row, column) }
+        let selected = t.selection_in_row(row)
+        for column in 0..columns_shown(p, t) {
+            if column >= selected.0 && column < selected.1 {
+                draw_selected_cell(mut p, t, row, column)
+            } else { draw_cell(mut p, t, row, column) }
+        }
         if cursor is .Some(at) && at.row == row { draw_cursor(mut p, t, at) }
         if !p.is_all_changed { add_changed_row(mut p, row) }
     }
@@ -243,6 +250,13 @@ priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) 
     let text = t.text_colour(style)
     let background = t.background_colour(style)
     paint_cell(mut p, cell, row, column, text, background)
+}
+
+@inline(never)
+priv fn draw_selected_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
+    let cell = t.cell(row, column)
+    if cell.is_tail() { return }
+    paint_cell(mut p, cell, row, column, p.theme.selection_text, p.theme.selection)
 }
 
 @inline(never)

@@ -32,6 +32,9 @@ pub fn Terminal.resize(mut t: Terminal, columns: u64, rows: u64) {
     }
     for column in t.columns..w { t.tab_stops.push(column % 8 == 0) }
     t.tab_stops.truncate(w)
+    t.selection = .None
+    t.grid.rows_gone = t.grid.history.starts.len()
+    t.hidden_grid.rows_gone = t.hidden_grid.history.starts.len()
     t.columns = w
     t.rows = h
     t.top = 0

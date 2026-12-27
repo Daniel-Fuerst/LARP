@@ -2,7 +2,13 @@
 namespace larp.render
 
 /// Shows a message until `hide_notice`. It covers half of the window at most.
-pub fn Painter.show_notice(mut p: Painter, message: str) {
+pub fn Painter.show_notice(mut p: Painter, message: str) { show_strip(mut p, message, false) }
+
+/// Like a message, but in the colours of a question. The caller waits for the answer.
+pub fn Painter.ask(mut p: Painter, question: str) { show_strip(mut p, question, true) }
+
+priv fn show_strip(mut p: Painter, message: str, is_question: bool) {
+    p.is_question = is_question
     p.notice_text = message.clone()
     lay_out_notice(mut p)
     p.is_all_changed = true
@@ -32,8 +38,9 @@ priv fn draw_notice(mut p: Painter) {
     if p.notice.is_empty() { return }
     let l = p.layout
     let first = first_notice_row(p)
-    let background = p.theme.notice
-    let text = p.theme.notice_text
+    let (text, background) = if p.is_question {
+        (p.theme.question_text, p.theme.question)
+    } else { (p.theme.notice_text, p.theme.notice) }
     let from = std.num.min(top_of(l, first), l.height) * l.width
     let strip = p.pixels.items.slice_mut(from, l.height * l.width)
     for pixel in mut strip { pixel = background }

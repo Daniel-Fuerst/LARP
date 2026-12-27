@@ -1,0 +1,137 @@
+namespace larp.core
+
+priv fn terminal_showing(columns: u64, rows: u64, text: str) -> Terminal {
+    let t = Terminal.with_history(columns, rows, 50)
+    t.feed(std.bytes.of_str(text))
+    t
+}
+
+priv fn drag(mut t: Terminal, from: (u64, u64), to: (u64, u64)) -> str {
+    t.start_selection(from.0, from.1, .Character)
+    t.extend_selection(to.0, to.1)
+    t.selected_text()
+}
+
+priv fn click(mut t: Terminal, row: u64, column: u64, by: SelectBy) -> str {
+    t.start_selection(row, column, by)
+    t.selected_text()
+}
+
+test "S011 dragging selects characters in both directions" {
+    let t = terminal_showing(10, 3, "hello\r\nworld")
+    assert drag(mut t, (0, 1), (0, 3)) == "ell"
+    assert drag(mut t, (0, 3), (0, 1)) == "ell"
+    assert drag(mut t, (0, 3), (1, 1)) == "lo\nwo"
+    assert t.selection_in_row(0) == (3, 10) && t.selection_in_row(1) == (0, 2)
+    assert t.selection_in_row(2) == (0, 0)
+    // A click alone selects nothing, and removes what was selected.
+    assert click(mut t, 0, 0, .Character) == "" && !t.has_selection()
+}
+
+test "S011 a double click selects a word and a triple click a line" {
+    let t = terminal_showing(20, 4, "see /usr/lib/a.b (x)\r\n一二 ok")
+    assert click(mut t, 0, 6, .Word) == "/usr/lib/a.b"
+    assert click(mut t, 0, 18, .Word) == "x"
+    assert click(mut t, 0, 17, .Word) == "("
+    assert click(mut t, 1, 1, .Word) == "一二"
+    assert click(mut t, 0, 6, .Line) == "see /usr/lib/a.b (x)"
+    // Dragging on adds whole words, also backwards.
+    t.start_selection(0, 6, .Word)
+    t.extend_selection(0, 1)
+    assert t.selected_text() == "see /usr/lib/a.b"
+    // At the edge of the screen and on empty cells.
+    assert click(mut t, 3, 19, .Word) == "" && click(mut t, 3, 0, .Line) == ""
+}
+
+test "S011 wrapped lines are joined and spaces at the end are left out" {
+    let t = terminal_showing(5, 4, "abcdefgh  \r\nx   \r\n")
+    assert click(mut t, 1, 0, .Line) == "abcdefgh"
+    assert click(mut t, 0, 2, .Word) == "abcdefgh"
+    assert drag(mut t, (0, 3), (2, 4)) == "defgh\nx"
+    // Spaces inside of a line stay, also at the edge where it was wrapped.
+    let u = terminal_showing(5, 3, "abc  de")
+    assert click(mut u, 0, 0, .Line) == "abc  de"
+}
+
+test "S011 half of a wide character selects all of it" {
+    let t = terminal_showing(5, 3, "a一b\r\nabcd一")
+    assert drag(mut t, (0, 0), (0, 1)) == "a一"
+    assert drag(mut t, (0, 2), (0, 3)) == "一b"
+    // The gap before a character that did not fit is no text.
+    assert click(mut t, 1, 0, .Line) == "abcd一"
+}
+
+test "S011 a selection stays on its text while rows scroll away" {
+    let t = terminal_showing(10, 3, "one\r\ntwo\r\nthree")
+    assert click(mut t, 1, 0, .Word) == "two"
+    t.feed("\r\nfour\r\nfive\r\nsix")
+    assert t.selected_text() == "two"
+    let _ = t.scroll_view(2)
+    assert t.selection_in_row(0) == (0, 3)
+    // Until the row is dropped from the history.
+    for _ in 0..60 { t.feed("\r\nmore") }
+    assert !t.has_selection()
+    // What is left of a longer one stays.
+    let u = Terminal.with_history(10, 2, 2)
+    u.feed("a\r\nb")
+    assert drag(mut u, (0, 0), (1, 0)) == "a\nb"
+    u.feed("\r\nc\r\nd\r\ne")
+    assert u.selected_text() == "b"
+}
+
+test "S011 output that changes selected text removes the selection" {
+    let t = terminal_showing(10, 3, "one two\r\nthree")
+    assert click(mut t, 0, 0, .Word) == "one"
+    // Other places, the cursor, colours, and the same text again.
+    t.feed("\x1b[3;1Hx\x1b[1;5Hzwei\x1b[1;1H\x1b[31mone")
+    assert t.selected_text() == "one"
+    t.feed("\x1b[1;2HN")
+    assert !t.has_selection()
+    assert click(mut t, 1, 0, .Word) == "three"
+    t.feed("\x1b[2J")
+    assert !t.has_selection()
+    t.feed("\x1b[Hword")
+    assert click(mut t, 0, 0, .Word) == "word"
+    t.feed("\x1b[?1049h")
+    assert !t.has_selection()
+}
+
+test "S011 a click can start before rows are dropped and end after it" {
+    let t = Terminal.with_history(10, 2, 1)
+    t.feed("a\r\nb")
+    t.start_selection(0, 0, .Character)
+    t.feed("\r\nc\r\nd\r\ne\r\nf")
+    t.extend_selection(1, 0)
+    assert t.selected_text() == "d\ne\nf"
+}
+
+test "S011 clicks count up to three" {
+    let c = Clicks {}
+    assert [c.add(1000, 2, 5), c.add(1200, 2, 6), c.add(1500, 2, 5), c.add(1600, 2, 5)]
+        == [1u64, 2, 3, 1]
+    // Too late, and in another place.
+    assert c.add(2100, 2, 5) == 1 && c.add(2200, 3, 5) == 1 && c.add(2300, 3, 9) == 1
+}
+
+test "S011 selecting survives any output and size" (seed: u64) {
+    let rng = std.rand.seeded(seed + 11000)
+    for _ in 0..40 {
+        let t = Terminal.with_history(rng.below(12) + 2, rng.below(6) + 1, rng.below(8))
+        for _ in 0..30 {
+            match rng.below(5) {
+                0 => {
+                    let by: SelectBy = match rng.below(3) { 0 => .Word, 1 => .Line, _ => .Character }
+                    t.start_selection(rng.below(8), rng.below(14), by)
+                }
+                1 | 2 => t.extend_selection(rng.below(8), rng.below(14))
+                3 => { let _ = t.scroll_view(rng.below(9).to_i64() - 4) }
+                _ => if rng.below(6) == 0 { t.resize(rng.below(12) + 2, rng.below(6) + 1) }
+            }
+            t.feed(random_output(mut rng, 6).view_of())
+            check_state(t)
+            let text = t.selected_text()
+            assert text.is_empty() || t.has_selection()
+            for row in 0..t.rows { assert t.selection_in_row(row).1 <= t.columns }
+        }
+    }
+}

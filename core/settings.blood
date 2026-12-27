@@ -19,6 +19,10 @@ pub struct Settings {
     pub wheel_rows: u64
     pub cursor: CursorSettings
     pub pointer: PointerSettings
+    /// Ask before pasting what could run at once.
+    pub confirms_paste: bool
+    /// Programs may set the clipboard. They can never read it.
+    pub allows_clipboard: bool
 }
 
 pub fn default_settings() -> Settings {
@@ -29,6 +33,7 @@ pub fn default_settings() -> Settings {
             shape: .Block, blinks: false, unfocused: .Hollow, interval: 500, blink_time: 10
         }
         pointer: PointerSettings { shape: .Text, hides_while_typing: false }
+        confirms_paste: true, allows_clipboard: false
     }
 }
 
@@ -71,6 +76,10 @@ priv fn settings_from(mut r: ValueReader) -> Settings {
                 mut r, "pointer.hide_while_typing", d.pointer.hides_while_typing
             )
         }
+        confirms_paste: read_flag(mut r, "paste.confirm_lines", d.confirms_paste)
+        allows_clipboard: read_flag(
+            mut r, "clipboard.programs_may_set", d.allows_clipboard
+        )
         ..d
     }
 }

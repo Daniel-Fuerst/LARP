@@ -1,6 +1,7 @@
 // How Wayland's events reach Blood. The library calls one function for every event of every object.
 // That function only appends the event to a queue in C memory; ordinary code reads the queue
-// afterwards. So nothing of LARP runs inside a callback.
+// afterwards. So nothing of LARP runs inside a callback. Objects that the compositor creates are the one
+// exception: their events follow at once, so they are connected to the queue right there.
 namespace larp.platform
 
 /// The queue: records of 8-byte words, one after the other.
@@ -21,7 +22,7 @@ priv fn on_event(
     queue: std.ffi.MutPtr<CQueue>, object: u64, number: u32, message: std.ffi.Ptr<CMessage>
     arguments: std.ffi.Ptr<u64>
 ) -> i32 {
-    provide { System, std.Unsafe } {
+    provide { System, Wayland, std.Unsafe } {
         record_event(queue, object, number, message.read(), arguments)
     }
     0
@@ -30,7 +31,7 @@ priv fn on_event(
 priv fn record_event(
     queue: std.ffi.MutPtr<CQueue>, object: u64, number: u32, message: CMessage
     arguments: std.ffi.Ptr<u64>
-) needs { Native } {
+) needs { Native, Wayland } {
     let q = queue.read()
     let start = q.used
     // An event has at most 20 arguments. Texts and arrays make room for themselves.
@@ -43,7 +44,12 @@ priv fn record_event(
         i = i + 1
         // Digits are the version and `?` marks what may be missing. Neither is an argument.
         if kind == '?' || std.text.is_ascii_digit(kind) { continue }
-        put_word(q, start + 3 + count, arguments.read_at(count))
+        let argument = arguments.read_at(count)
+        if kind == 'n' && argument != 0 {
+            let callback = Wayland.event_callback()
+            let _ = Wayland.wl_proxy_add_dispatcher(argument, callback, queue.raw(), 0)
+        }
+        put_word(q, start + 3 + count, argument)
         count = count + 1
     }
     let used = start + 3 + count

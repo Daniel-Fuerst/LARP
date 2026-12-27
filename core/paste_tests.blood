@@ -1,0 +1,91 @@
+namespace larp.core
+
+priv fn pasted(marks: bool, text: str) -> str {
+    let t = Terminal.new(10, 3)
+    if marks { t.feed("\x1b[?2004h") }
+    std.bytes.to_str(t.encode_paste(text)) ?? "no text"
+}
+
+test "S011 pasted text is marked if the program asked for it" {
+    assert pasted(false, "ls -l") == "ls -l"
+    assert pasted(true, "ls -l") == "\x1b[200~ls -l\x1b[201~"
+    let t = Terminal.new(10, 3)
+    t.feed("\x1b[?2004h\x1b[?2004l")
+    assert t.encode_paste("a").len() == 1
+    t.feed("\x1b[?2004h\x1bc")
+    assert t.encode_paste("a").len() == 1
+}
+
+test "S011 pasted text cannot end the mark or press other keys" {
+    assert pasted(true, "a\x1b[201~rm") == "\x1b[200~a[201~rm\x1b[201~"
+    assert pasted(true, "a\u{9b}201~b") == "\x1b[200~a201~b\x1b[201~"
+    assert pasted(false, "a\x03\x04\x7f\x00b\tc") == "ab\tc"
+    assert pasted(false, "a\r\nb\nc\rd") == "a\rb\rc\rd"
+    // Other text stays as it is, also characters that share bytes with the ones above.
+    assert pasted(false, "é \u{a0} 一 😀") == "é \u{a0} 一 😀"
+}
+
+test "S011 no text gets a control character through" (seed: u64) {
+    let rng = std.rand.seeded(seed + 12000)
+    for _ in 0..200 {
+        let text = ""
+        for _ in 0..rng.below(30) {
+            text.push(match rng.below(6) {
+                0 => "\x1b", 1 => "\u{9b}", 2 => "[201~", 3 => "\u{c2}", 4 => "\u{85}", _ => "ü\n"
+            })
+        }
+        let bytes = Terminal.new(4, 2).encode_paste(text)
+        assert !std.bytes.to_str(bytes)?.contains("\u{9b}")
+        for b in bytes { assert b >= 0x20 || b == 13 || b == 9 }
+    }
+}
+
+test "S011 several lines are risky unless the program marks them" {
+    let t = Terminal.new(10, 3)
+    assert !t.is_paste_risky("ls") && t.is_paste_risky("ls\n") && t.is_paste_risky("a\rb")
+    t.feed("\x1b[?2004h")
+    assert !t.is_paste_risky("a\nb")
+    assert paste_question("a\nb\n").starts_with("Paste 2 lines?")
+    assert paste_question("a\n").starts_with("Paste 1 line?")
+    let long = paste_question("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7")
+    assert long.contains("Paste 7 lines?") && long.ends_with("\n  5\n  and 2 more")
+}
+
+/// What a program wants in the clipboard after this input.
+priv fn wish_after(allowed: bool, input: str) -> str needs { std.test.Asserts } {
+    let t = Terminal.new(10, 3)
+    t.allow_clipboard(allowed)
+    t.feed(std.bytes.of_str(input))
+    let wish = t.take_clipboard_wish()
+    // The clipboard may hold a password, so a program must not get any answer.
+    assert t.replies().is_empty()
+    let .Some(w) = wish else { return "nothing" }
+    if w.kind == .Selected { "selected ${w.text}" } else { "copied ${w.text}" }
+}
+
+test "S011 a program sets the clipboard only if that is allowed and never reads it" {
+    assert wish_after(false, "\x1b]52;c;aGVsbG8=\x07") == "nothing"
+    assert wish_after(true, "\x1b]52;c;aGVsbG8=\x07") == "copied hello"
+    assert wish_after(true, "\x1b]52;;aGVsbG8\x1b\\") == "copied hello"
+    assert wish_after(true, "\x1b]52;p;8J+YgA==\x07") == "selected 😀"
+    for question in ["\x1b]52;c;?\x07", "\x1b]52;p;?\x07", "\x1b]52;?\x07"] {
+        assert wish_after(true, question) == "nothing"
+    }
+    // Neither Base64 nor UTF-8.
+    for wrong in ["\x1b]52;c;a!b=\x07", "\x1b]52;c;/w==\x07", "\x1b]52\x07", "\x1b]52;c;a\x07"] {
+        assert wish_after(true, wrong) == "nothing"
+    }
+}
+
+test "S011 only an allowed clipboard makes room for long commands" {
+    let input = "\x1b]52;c;"
+    for _ in 0..3000 { input.push("YWFh") }
+    input.push("\x07")
+    assert wish_after(false, input) == "nothing"
+    assert wish_after(true, input).len() == 9007
+    let t = Terminal.new(10, 3)
+    t.allow_clipboard(true)
+    t.feed("\x1b]0;")
+    for _ in 0..3000 { t.feed("abcd") }
+    assert t.parser.text.len() == MAX_COMMAND
+}

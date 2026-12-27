@@ -9,8 +9,10 @@ pub enum WindowEvent {
     CloseRequested
     /// A key was pressed or repeats itself.
     KeyPressed { press: larp.core.KeyPress }
-    /// The mouse moved over the window.
-    PointerMoved
+    /// The mouse moved, in pixels of the display from the upper left corner of the window. While a
+    /// button is held it can be outside of the window.
+    PointerMoved { x: i64, y: i64 }
+    ButtonChanged { press: ButtonPress }
     /// The wheel was turned by parts of a notch, see `NOTCH`. Up is positive.
     WheelTurned { parts: i32 }
     /// Two fingers moved on the touchpad, in pixels of the display. Down on the pad is positive.
@@ -61,6 +63,9 @@ pub linear struct Window {
     priv is_active: bool
 
     priv pointer: Pointer
+    /// Of the last key or button. The compositor wants it for setting the clipboard.
+    priv input_serial: u64
+    priv clipboard: Clipboard
     priv keyboard_object: u64
     priv keyboard: Keyboard
     /// A layout that has not been read yet: file and size. Reading it takes longer than the first
@@ -70,7 +75,6 @@ pub linear struct Window {
 }
 
 /// The services of the compositor. Zero for what it does not offer.
-@derive(Copy)
 priv struct Globals {
     compositor: u64 = 0
     shm: u64 = 0
@@ -80,6 +84,8 @@ priv struct Globals {
     decorations: u64 = 0
     seat: u64 = 0
     cursor_shapes: u64 = 0
+    clipboards: u64 = 0
+    selections: u64 = 0
 }
 
 /// Connects to the compositor of this session and asks for a window. It appears with the first
@@ -104,7 +110,7 @@ pub fn open_window(title: str) -> Window
         asked_width: 0, asked_height: 0, natural_width: 640, natural_height: 480, scale: SCALE_ONE
         serial: .None, shown: (0, 0), is_configured: false, is_active: false
         pointer: Pointer {}, keyboard_object: 0, keyboard: no_keyboard(), keymap: .None
-        repeat: Repeat {}
+        repeat: Repeat {}, input_serial: 0, clipboard: Clipboard {}
     }
     let _ = Wayland.wl_display_roundtrip(display)
     while w.next_event().is_some() {}
@@ -113,6 +119,7 @@ pub fn open_window(title: str) -> Window
         w.close()
         fail WindowError { message: "the Wayland compositor does not support normal windows" }
     }
+    open_clipboard(mut w)
     w.surface = create(g.compositor, COMPOSITOR_CREATE_SURFACE, .Surface, [0], queue)
     if g.viewporter != 0 && g.fractional_scales != 0 {
         let arguments = [0u64, w.surface]
@@ -135,7 +142,8 @@ pub fn open_window(title: str) -> Window
 }
 
 pub fn Window.close(move w: Window) needs { System, Wayland } {
-    let Window { display, queue, buffers, surface, xdg_surface, toplevel, .. } = move w
+    let Window { display, queue, buffers, surface, xdg_surface, toplevel, clipboard, .. } = move w
+    close_clipboard(move clipboard)
     for b in buffers { free_buffer(b) }
     destroy(toplevel, TOPLEVEL_DESTROY)
     destroy(xdg_surface, XDG_SURFACE_DESTROY)
@@ -334,6 +342,7 @@ priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent>
         }
         return .None
     }
+    if handle_clipboard(mut w, e) { return .None }
     for i in 0..w.buffers.len() {
         if w.buffers[i].object == e.object { w.buffers[i].is_busy = false }
     }
@@ -396,6 +405,10 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
         g.decorations = bind(w.registry, w.words, e, .DecorationManager, 1, w.queue)
     } else if name == "wp_cursor_shape_manager_v1" {
         g.cursor_shapes = bind(w.registry, w.words, e, .CursorShapeManager, 1, w.queue)
+    } else if name == "wl_data_device_manager" {
+        g.clipboards = bind(w.registry, w.words, e, .DataDeviceManager, 1, w.queue)
+    } else if name == "zwp_primary_selection_device_manager_v1" {
+        g.selections = bind(w.registry, w.words, e, .SelectionManager, 1, w.queue)
     } else if name == "wl_seat" && g.seat == 0 {
         g.seat = bind(w.registry, w.words, e, .Seat, 8, w.queue)
     }
@@ -442,6 +455,7 @@ priv fn handle_keyboard(mut w: Window, e: RawEvent) -> Option<WindowEvent>
         // Key: serial, time, key, state.
         3 => {
             let code = number_argument(w.words, e, 2).to_u32()
+            w.input_serial = object_argument(w.words, e, 0) & 0xffffffff
             if number_argument(w.words, e, 3) == 0 {
                 let_go(mut w.repeat, code)
                 return .None

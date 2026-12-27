@@ -1,0 +1,242 @@
+// Selecting text with the mouse. Places are numbers that count all cells since the terminal was
+// opened, row by row, so a place keeps its number while rows move into the history.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum SelectBy { Character, Word, Line }
+
+@derive(Copy)
+priv struct Selection {
+    by: SelectBy
+    /// What the first click chose: first and last place.
+    anchor: Span
+    /// All that is selected. `.None` after a click that has not moved yet.
+    span: Option<Span>
+    /// The row that the first of `selected_texts` stands for. Rows in the history cannot change.
+    first_row: u64
+}
+
+/// From one place to another, both included.
+@derive(Copy, Eq)
+priv struct Span { from: u64, to: u64 }
+
+/// The number of the first row that is still there.
+priv fn oldest_row(t: Terminal) -> u64 { t.grid.rows_gone - t.history_length() }
+
+/// The number of the first row of the screen.
+priv fn screen_row(t: Terminal) -> u64 { t.grid.rows_gone }
+
+/// Where the row with this number starts in the cells of the grid.
+priv fn numbered_start(t: Terminal, row: u64) -> u64 { row_start(t.grid, row - oldest_row(t)) }
+
+priv fn has_wrapped(t: Terminal, row: u64) -> bool { is_row_wrapped(t.grid, row - oldest_row(t)) }
+
+priv fn cell_of(t: Terminal, place: u64) -> Cell {
+    t.grid.cells[numbered_start(t, place / t.columns) + place % t.columns]
+}
+
+priv fn place_in_view(t: Terminal, row: u64, column: u64) -> u64 {
+    let number = screen_row(t) - t.scrolled + std.num.min(row, t.rows - 1)
+    number * t.columns + std.num.min(column, t.columns - 1)
+}
+
+/// A click at a cell of the view. A single one selects nothing until the mouse moves.
+pub fn Terminal.start_selection(mut t: Terminal, row: u64, column: u64, by: SelectBy) {
+    let anchor = unit_at(t, place_in_view(t, row, column), by)
+    t.selection = .Some(Selection {
+        by, anchor, span: if by == .Character { .None } else { .Some(anchor) }, first_row: 0
+    })
+    look_at_selection(mut t)
+    mark_view_changed(mut t)
+}
+
+/// The mouse moved with the button held.
+pub fn Terminal.extend_selection(mut t: Terminal, row: u64, column: u64) {
+    let place = place_in_view(t, row, column)
+    let .Some(s) = t.selection else { return }
+    // The place of the click may be gone by now.
+    let first = oldest_row(t) * t.columns
+    s.anchor = Span {
+        from: std.num.max(s.anchor.from, first), to: std.num.max(s.anchor.to, first)
+    }
+    let unit = unit_at(t, place, s.by)
+    let span = Span {
+        from: std.num.min(s.anchor.from, unit.from), to: std.num.max(s.anchor.to, unit.to)
+    }
+    if s.span == .Some(span) || (s.span.is_none() && unit == s.anchor) { return }
+    s.span = .Some(span)
+    t.selection = .Some(s)
+    look_at_selection(mut t)
+    mark_view_changed(mut t)
+}
+
+/// False if nothing was selected.
+pub fn Terminal.clear_selection(mut t: Terminal) -> bool {
+    let had = t.has_selection()
+    t.selection = .None
+    if had { mark_view_changed(mut t) }
+    had
+}
+
+pub fn Terminal.has_selection(t: Terminal) -> bool { selected_span(t).is_some() }
+
+priv fn selected_span(t: Terminal) -> Option<Span> {
+    if t.selection is .Some(s) { s.span } else { .None }
+}
+
+/// The selected columns of a row of the view, from the first up to but not including the second.
+/// Both are zero if there are none.
+@inline(always)
+pub fn Terminal.selection_in_row(t: Terminal, row: u64) -> (u64, u64) {
+    if t.selection.is_none() { return (0, 0) }
+    let .Some(span) = selected_span(t) else { return (0, 0) }
+    let start = place_in_view(t, row, 0)
+    if span.to < start || span.from >= start + t.columns { return (0, 0) }
+    let from = std.num.max(span.from, start) - start
+    (from, std.num.min(span.to - start + 1, t.columns))
+}
+
+/// What belongs together at a place: a cell, a word, or a line with all rows it was wrapped into.
+priv fn unit_at(t: Terminal, place: u64, by: SelectBy) -> Span {
+    match by {
+        .Character => {
+            let cell = cell_of(t, place)
+            if cell.is_wide() { return Span { from: place, to: place + 1 } }
+            if cell.is_tail() { return Span { from: place - 1, to: place } }
+            Span { from: place, to: place }
+        }
+        .Word => word_at(t, place)
+        .Line => {
+            let first = place / t.columns
+            let last = first
+            while first > oldest_row(t) && has_wrapped(t, first - 1) { first = first - 1 }
+            while last + 1 < screen_row(t) + t.rows && has_wrapped(t, last) { last = last + 1 }
+            Span { from: first * t.columns, to: (last + 1) * t.columns - 1 }
+        }
+    }
+}
+
+/// Longer words are cut, so that a click never has to look through a whole history.
+priv const MAX_WORD: u64 = 10000
+
+/// Neighbours of the same kind, also over the edge of a wrapped row.
+priv fn word_at(t: Terminal, place: u64) -> Span {
+    let kind = kind_of(t, place)
+    let from = place
+    let to = place
+    // Signs such as brackets stand alone.
+    if kind == .Sign { return unit_at(t, place, .Character) }
+    while from > oldest_row(t) * t.columns && place - from < MAX_WORD {
+        if from % t.columns == 0 && !has_wrapped(t, from / t.columns - 1) { break }
+        if kind_of(t, from - 1) != kind { break }
+        from = from - 1
+    }
+    let end = (screen_row(t) + t.rows) * t.columns
+    while to + 1 < end && to - place < MAX_WORD {
+        if (to + 1) % t.columns == 0 && !has_wrapped(t, to / t.columns) { break }
+        if kind_of(t, to + 1) != kind { break }
+        to = to + 1
+    }
+    Span { from, to }
+}
+
+@derive(Copy, Eq)
+priv enum CharacterKind { Space, Sign, Word }
+
+/// Signs that end a word. Others, such as `/`, `.` and `:`, belong to paths and addresses.
+priv const WORD_ENDS: str = "\"'`()[]{}<>|,;"
+
+priv fn kind_of(t: Terminal, place: u64) -> CharacterKind {
+    let cell = cell_of(t, place)
+    // Both halves of a wide character count alike, and so does a gap before one.
+    if cell.is_tail() || is_gap(cell) { return .Word }
+    let c = cell.character()
+    if c == ' ' || c == 0 { return .Space }
+    if c >= 0x2500 && c < 0x2580 { return .Sign }
+    if c < 0x80 {
+        for i in 0..WORD_ENDS.len() { if WORD_ENDS.byte(i).to_u32() == c { return .Sign } }
+    }
+    .Word
+}
+
+/// The selected text. Rows that belong together are joined, and spaces at the end of a line are
+/// left out.
+pub fn Terminal.selected_text(t: Terminal) -> str {
+    let .Some(span) = selected_span(t) else { return "" }
+    let out = std.bytes.Bytes.new()
+    // Spaces wait until something follows them.
+    let spaces: u64 = 0
+    for row in span.from / t.columns..span.to / t.columns + 1 {
+        let start = row * t.columns
+        for place in std.num.max(span.from, start)..std.num.min(span.to + 1, start + t.columns) {
+            let cell = cell_of(t, place)
+            if cell.is_tail() || is_gap(cell) { continue }
+            let c = cell.character()
+            if c == ' ' || c == 0 {
+                spaces = spaces + 1
+                continue
+            }
+            for _ in 0..spaces { out.push_byte(' ') }
+            spaces = 0
+            push_utf8(mut out, c)
+        }
+        if row < span.to / t.columns && !has_wrapped(t, row) {
+            spaces = 0
+            out.push_byte('\n')
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Called after output while there is a selection: if the text of the selection changed, the selection goes.
+@inline(never)
+priv fn check_selection(mut t: Terminal) {
+    let .Some(s) = t.selection else { return }
+    let .Some(span) = s.span else { return }
+    // The oldest rows may be gone by now.
+    let oldest = oldest_row(t)
+    let is_gone = span.to / t.columns < oldest
+    let is_changed = false
+    if !is_gone {
+        for i in 0..t.selected_texts.len() {
+            let row = s.first_row + i
+            if row >= oldest && t.selected_texts[i] != text_number(t, span, row) { is_changed = true }
+        }
+    }
+    if is_gone || is_changed {
+        let _ = t.clear_selection()
+        return
+    }
+    if span.from / t.columns < oldest {
+        s.span = .Some(Span { from: oldest * t.columns, to: span.to })
+        s.anchor = s.span ?? span
+        t.selection = .Some(s)
+        mark_view_changed(mut t)
+    }
+    look_at_selection(mut t)
+}
+
+/// Remembers the text of the selected rows that are on the screen.
+priv fn look_at_selection(mut t: Terminal) {
+    let .Some(s) = t.selection else { return }
+    let .Some(span) = s.span else { return }
+    t.selected_texts.clear()
+    s.first_row = std.num.max(span.from / t.columns, screen_row(t))
+    for row in s.first_row..span.to / t.columns + 1 {
+        let number = text_number(t, span, row)
+        t.selected_texts.push(number)
+    }
+    t.selection = .Some(s)
+}
+
+/// One number for the selected characters of a row. Colours do not count.
+@overflow(wrap)
+priv fn text_number(t: Terminal, span: Span, row: u64) -> u64 {
+    let start = row * t.columns
+    let cells = numbered_start(t, row)
+    let number: u64 = 0xcbf29ce484222325
+    for place in std.num.max(span.from, start)..std.num.min(span.to + 1, start + t.columns) {
+        number = (number ^ t.grid.cells[cells + place - start].character().to_u64()) * 0x100000001b3
+    }
+    number
+}

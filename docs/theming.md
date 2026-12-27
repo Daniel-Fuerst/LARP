@@ -31,13 +31,15 @@ Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with
 | `cursor.color` | the cursor | `#6ea3f7` | `#2563c9` |
 | `cursor.text` | the character under a block cursor; without a value like `colors.background` | `#16181d` | `#fafbfc` |
 | `cursor.thickness` | the lines of a beam, underline or hollow cursor, 1 to 50 | `2` | `2` |
-| `selection.background` | selected text (from S011 on) | `#2f4467` | `#cfe0fb` |
+| `selection.background` | selected text | `#2f4467` | `#cfe0fb` |
 | `selection.text` | the letters of selected text; without a value like `colors.foreground` | `#d5d9e3` | `#2b303b` |
 | `indicator.color` | the bar at the right edge that shows the place in the history | `#5b6375` | `#9aa3b5` |
 | `indicator.width` | width of the bar, 0 to 100 | `4` | `4` |
 | `indicator.length` | shortest length of the bar, however long the history is, 1 to 1000 | `24` | `24` |
 | `notice.background` | messages of LARP at the lower edge of the window | `#4a3b16` | `#fbe6a9` |
 | `notice.text` | their letters | `#f6e7bd` | `#3b2f0b` |
+| `question.background` | the question before several lines are pasted | `#57272c` | `#f9d3d6` |
+| `question.text` | its letters | `#fbd9dc` | `#4a1218` |
 | `window.padding` | space between the text and the edge of the window, 0 to 200 | `8` | `8` |
 
 Colours 16 to 255 are the same in every terminal and not part of a theme. Programs can change all colours for

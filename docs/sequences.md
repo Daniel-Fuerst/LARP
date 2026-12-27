@@ -55,13 +55,15 @@ unless a default is given.
 
 ## Commands (OSC)
 
-`ESC ]`, a number, text, and the bell or `ESC \` at the end. A command longer than 4,096 bytes is dropped.
+`ESC ]`, a number, text, and the bell or `ESC \` at the end. A command longer than 4,096 bytes is dropped;
+for `52`, once the user allowed it, 1,400,000.
 
 | Input | Effect | Test |
 |---|---|---|
 | `4;N;COLOUR` | set colour `N` of 256, also several pairs | S008 programs change colours for this terminal |
 | `10;COLOUR`, `11`, `12` | set the colour of the text, the background, the cursor; more values go to the next ones | S008 programs change colours for this terminal |
 | `?` instead of a colour | answer with the colour as `rgb:RRRR/GGGG/BBBB` | S008 programs can ask for colours |
+| `52;c;BASE64`, `52;p;BASE64` | put a text into the clipboard, or into the one for the middle button. Only if `clipboard.programs_may_set` is on; `?` never gets an answer | S011 a program sets the clipboard only if that is allowed and never reads it |
 | `104`, `104;N`, `110`, `111`, `112` | back to the colours of the theme; `ESC c` does that too | S008 programs change colours for this terminal |
 
 `COLOUR` is `rgb:R/G/B` with one to four hexadecimal digits each, or `#RGB` with one to four digits each. Names
@@ -99,6 +101,7 @@ The attributes are stored with every cell. S003 and S013 draw them.
 | ? 47, ? 1047 | | alternate screen; 1047 clears it when leaving | S001 older ways to the alternate screen |
 | ? 1048 | | save and restore the cursor | S001 older ways to the alternate screen |
 | ? 1049 | | save the cursor and show an empty alternate screen, or undo both | S001 the alternate screen gives back content and cursor |
+| ? 2004 | | pasted text arrives between `CSI 200 ~` and `CSI 201 ~` | S011 pasted text is marked if the program asked for it |
 
 ## Questions and answers
 

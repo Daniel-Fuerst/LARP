@@ -25,6 +25,11 @@ pub linear struct Session {
     priv has_focus: bool
     /// A key was pressed and the mouse has not moved since.
     priv is_typing: bool
+    priv clicks: larp.core.Clicks
+    /// Text is being selected.
+    priv drag: Option<Drag>
+    /// A text that waits for the user's yes before it is pasted.
+    priv question: Option<str>
     /// When a key was last pressed, and when a blinking cursor changes next.
     priv last_activity: u64
     priv next_blink: Option<u64>
@@ -101,6 +106,7 @@ pub fn open_session(
         layout.columns(), layout.rows(), settings.history
     )
     terminal.use_theme(theme)
+    terminal.allow_clipboard(settings.allows_clipboard)
     let painter = larp.render.Painter.new(layout, move theme)
     shell.resize(size_of(layout, terminal))
     let files = larp.platform.new_file_watcher()
@@ -110,7 +116,7 @@ pub fn open_session(
         shell, window, waiter, font, font_file, scale, configuration, terminal, painter
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
-        is_typing: false
+        is_typing: false, clicks: larp.core.no_clicks(), drag: .None, question: .None
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
     }
@@ -202,10 +208,12 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
             .Resized => is_resized = true
             .FocusChanged { has_focus } => {
                 s.has_focus = has_focus
+                if !has_focus { finish_selecting(mut s) }
                 show_cursor_again(mut s)
             }
             .KeyPressed { press } => press_key(mut s, press)
-            .PointerMoved => s.is_typing = false
+            .PointerMoved { x, y } => move_pointer(mut s, x, y)
+            .ButtonChanged { press } => use_button(mut s, press)
             .WheelTurned { parts } => {
                 let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
                 scroll(mut s, notches * s.configuration.settings.wheel_rows.to_f64())
@@ -216,8 +224,11 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     // Once for all events, because dragging the edge of the window brings many.
     if is_resized { adapt_to_window(mut s) }
     reload_if_due(mut s)
+    move_texts(mut s)
+    scroll_selection_if_due(mut s)
     s.shell.send_rest()
     let has_more = read_output(mut s)
+    grant_clipboard_wish(mut s)
     update_cursor(mut s)
     s.window.set_pointer(s.configuration.settings.pointer.shape_for(s.is_typing))
     if s.window.can_show() { show_frame(mut s) }
@@ -226,6 +237,7 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     let is_waiting = s.window.prepare_wait()
     let time = if has_more || !is_waiting { 0 } else {
         let due = earlier(earlier(s.window.next_deadline(), s.reload_at), s.next_blink)
+        if s.drag is .Some(drag) { due = earlier(due, drag.scroll_at) }
         time_to_wait(due, longest_wait)
     }
     let ready = s.waiter.wait(time)

@@ -11,6 +11,8 @@ priv struct Grid {
     /// The row was full and the text went on in the next one, so both are one line.
     wrapped: Vec<bool>
     history: History
+    /// Rows that ever left the screen at the top. A selection finds its rows with it.
+    rows_gone: u64
     /// One empty row, to append at once.
     blank_row: Vec<Cell>
 }
@@ -45,7 +47,7 @@ priv fn empty_grid(columns: u64, rows: u64, history_limit: u64) -> Grid {
             limit: history_limit, starts: Vec.with_capacity<u64>(history_limit)
             wrapped: Vec.with_capacity<bool>(history_limit), first: 0
         }
-        blank_row: Vec.filled<Cell>(columns, BLANK)
+        rows_gone: 0, blank_row: Vec.filled<Cell>(columns, BLANK)
     }
 }
 
@@ -128,6 +130,7 @@ priv fn scroll_up(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
 
 /// Like `scroll_up` from the top of the screen, but the rows that leave it go to the history.
 priv fn scroll_out(mut g: Grid, to: u64, count: u64, blank: Cell) {
+    g.rows_gone = g.rows_gone + std.num.min(count, to)
     if g.history.limit == 0 {
         scroll_up(mut g, 0, to, count, blank)
         return

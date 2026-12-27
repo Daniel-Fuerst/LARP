@@ -132,6 +132,7 @@ priv fn reload_if_due(mut s: Session) needs { larp.platform.Desktop } {
     if is_same { return }
     s.configuration = new
     s.terminal.use_theme(s.configuration.theme)
+    s.terminal.allow_clipboard(s.configuration.settings.allows_clipboard)
     s.painter.use_theme(s.configuration.theme.clone())
     adapt_to_window(mut s)
     show_mistakes(mut s)
@@ -139,6 +140,8 @@ priv fn reload_if_due(mut s: Session) needs { larp.platform.Desktop } {
 
 priv fn show_mistakes(mut s: Session) needs { std.sys.Stdio } {
     let _ = s.painter.hide_notice()
+    // The question would be hidden, too, and nobody answers a question they cannot see.
+    s.question = .None
     if s.configuration.mistakes.is_empty() { return }
     for m in s.configuration.mistakes { larp.platform.print_error(m) }
     s.painter.show_notice(mistakes_text(s.configuration.mistakes))

@@ -1,0 +1,146 @@
+namespace larp.platform
+
+/// Lets the window work until a text arrives.
+priv fn await_text(mut w: Window, milliseconds: u64) -> Option<Received>
+    needs { Native, Wayland, Keymaps, std.sys.Env } {
+    let deadline = std.perf.now_ns() + milliseconds * 1000000
+    while std.perf.now_ns() < deadline {
+        while w.next_event().is_some() {}
+        if w.move_texts() is .Some(received) { return .Some(received) }
+        wait_a_bit(mut w)
+    }
+    .None
+}
+
+priv fn text_or_reason(received: Option<Received>) -> str {
+    match received {
+        .None => "nothing"
+        .Some(.TooLarge) => "too large"
+        .Some(.NotText) => "no text"
+        .Some(.Text { text }) => text.clone()
+    }
+}
+
+/// A window that is on display, because only an active one may use the clipboards.
+priv fn show_window(mut w: Window) -> bool
+    needs { Native, Wayland, Keymaps, std.sys.Env } {
+    w.set_natural_size(200, 100)
+    let _ = await_event(mut w)
+    while w.next_event().is_some() {}
+    let pixels = Vec.filled<u32>(w.size().0 * w.size().1, 0x204060)
+    w.show(pixels, [Band { from: 0, to: w.size().1 }])
+    let is_shown = await_frame(mut w)
+    let _ = Wayland.wl_display_roundtrip(w.display)
+    while w.next_event().is_some() {}
+    is_shown
+}
+
+test "S011 a text goes through both clipboards, also a long one" {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let hands = lend_hands(c)
+        let w = open_test_window(c)?
+        let is_shown = show_window(mut w)
+        // The compositor only accepts a text after somebody did something in the window.
+        if hands is .Some(h) { h.tap(30) }
+        for _ in 0..10 {
+            wait_a_bit(mut w)
+            while w.next_event().is_some() {}
+        }
+        let results: Vec<str> = []
+        // Longer than a pipe holds, so both ends have to take turns.
+        let long = "é一x".repeat(60000)
+        for (kind, text) in [
+            (larp.core.ClipboardKind.Copied, "one"), (.Selected, "two"), (.Copied, long.clone())
+        ] {
+            let _ = w.offer_text(kind, text)
+            let _ = Wayland.wl_display_roundtrip(w.display)
+            while w.next_event().is_some() {}
+            let _ = w.request_text(kind)
+            results.push(text_or_reason(await_text(mut w, 2000)))
+        }
+        // The other clipboard still has its text.
+        let _ = w.request_text(.Selected)
+        results.push(text_or_reason(await_text(mut w, 2000)))
+        let sources = w.clipboard.sources.len()
+        let offers = w.clipboard.offers.len()
+        let error = Wayland.wl_display_get_error(w.display)
+        w.close()
+        stop_compositor(move c)?
+        assert is_shown && error == 0
+        assert results == ["one", "two", long, "two"]
+        // What was replaced is gone.
+        assert sources == 2 && offers == 2
+    }
+}
+
+/// A clipboard that receives from a pipe, and the end where the text goes in.
+priv fn receiving_clipboard() -> (Clipboard, i32) needs { System } {
+    let ends = [0i32; 2]
+    let _ = try {
+        let _ = System.pipe2(mut ends, O_CLOEXEC | O_NONBLOCK)?
+        true
+    } catch { std.os.Errno { .. } => false }
+    let c = Clipboard { incoming: .Some(Incoming { file: ends[0], bytes: [] }) }
+    (c, ends[1])
+}
+
+test "S011 a slow program is waited for without blocking" {
+    provide { System } {
+        let (c, other) = receiving_clipboard()
+        let before = std.perf.now_ns()
+        assert receive_part(mut c).is_none()
+        // Half of a character.
+        assert System.write(other, b"a\xc3")? == 2
+        assert receive_part(mut c).is_none() && receive_part(mut c).is_none()
+        assert std.perf.now_ns() - before < 50000000
+        assert System.write(other, b"\xa9")? == 1
+        assert System.close(other) == 0
+        assert text_or_reason(receive_part(mut c)) == "aé"
+        assert c.incoming.is_none()
+    }
+}
+
+test "S011 what is no text or too long is refused" {
+    provide { System } {
+        let (c, other) = receiving_clipboard()
+        assert System.write(other, b"a\xff")? == 2
+        assert System.close(other) == 0
+        assert text_or_reason(receive_part(mut c)) == "no text"
+        let (long, end) = receiving_clipboard()
+        let part = Vec.filled<u8>(60000, 'x')
+        let result: Option<Received> = .None
+        for _ in 0..20 {
+            if result.is_some() { break }
+            assert System.write(end, part)? == 60000
+            result = receive_part(mut long)
+        }
+        let _ = System.close(end)
+        assert text_or_reason(result) == "too large"
+    }
+}
+
+test "S011 a program that stops reading or goes away does no harm" {
+    provide { System } {
+        let _ = System.signal(SIGPIPE, IGNORE_SIGNAL)
+        let ends = [0i32; 2]
+        let _ = System.pipe2(mut ends, O_CLOEXEC | O_NONBLOCK)?
+        let o = Outgoing { file: ends[1], text: "x".repeat(200000), sent: 0 }
+        // The pipe is full, and nobody reads.
+        assert !send_part(mut o) && !send_part(mut o)
+        assert o.sent > 0 && o.sent < 200000
+        assert System.close(ends[0]) == 0
+        assert send_part(mut o)
+        let _ = System.close(ends[1])
+    }
+}
+
+test "S011 of several kinds of text the best is chosen" {
+    let o = Offer { object: 1, kind: .Copied, best: .None }
+    note_kind(mut o, "image/png")
+    assert o.best.is_none()
+    note_kind(mut o, "STRING")
+    note_kind(mut o, "text/plain;charset=utf-8")
+    note_kind(mut o, "text/plain")
+    assert TEXT_KINDS[o.best ?? 4] == "text/plain;charset=utf-8"
+}

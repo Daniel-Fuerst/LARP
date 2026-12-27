@@ -2,6 +2,7 @@
 namespace larp.app
 
 priv fn press_key(mut s: Session, press: larp.core.KeyPress) needs { larp.platform.Desktop } {
+    if answer_question(mut s, press) { return }
     if s.terminal.action_for(press) is .Some(action) {
         run_action(mut s, action)
         return
@@ -17,11 +18,13 @@ priv fn press_key(mut s: Session, press: larp.core.KeyPress) needs { larp.platfo
     let _ = s.shell.send(s.input)
 }
 
-priv fn run_action(mut s: Session, action: larp.core.Action) {
+priv fn run_action(mut s: Session, action: larp.core.Action) needs { larp.platform.Desktop } {
     let page = s.terminal.rows().to_i64()
-    let _ = match action {
-        .PageUp => s.terminal.scroll_view(page)
-        .PageDown => s.terminal.scroll_view(-page)
+    match action {
+        .PageUp => { let _ = s.terminal.scroll_view(page) }
+        .PageDown => { let _ = s.terminal.scroll_view(-page) }
+        .Copy => copy_selection(mut s)
+        .Paste => { let _ = s.window.request_text(.Copied) }
     }
 }
 

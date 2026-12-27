@@ -1,0 +1,164 @@
+namespace larp.app
+
+/// Moves the mouse to the middle of a cell. The window covers the display, below its title bar.
+priv fn point_at(mut s: Session, h: larp.platform.Hands, row: i32, column: i32)
+    needs { larp.platform.Desktop } {
+    let l = s.painter.layout()
+    let title = 1000 - l.height.to_i32()
+    let half = l.cell_width.to_i32() / 2
+    h.move_to(
+        l.padding.to_i32() + column * l.cell_width.to_i32() + half
+        title + l.padding.to_i32() + row * l.cell_height.to_i32() + l.cell_height.to_i32() / 2
+    )
+    let _ = run_for(mut s, 60)
+}
+
+priv fn press_and_run(
+    mut s: Session, h: larp.platform.Hands, button: larp.platform.MouseButton, is_down: bool
+) needs { larp.platform.Desktop } {
+    h.press(button, is_down)
+    let _ = run_for(mut s, 60)
+}
+
+/// Presses Ctrl and Shift with a key.
+priv fn press_shortcut(mut s: Session, h: larp.platform.Hands, code: u32)
+    needs { larp.platform.Desktop } {
+    h.key(29, true)
+    h.key(42, true)
+    h.tap(code)
+    h.key(42, false)
+    h.key(29, false)
+    let _ = run_for(mut s, 150)
+}
+
+priv const KEY_V: u32 = 47
+priv const KEY_ESCAPE: u32 = 1
+
+/// All rows with text, separated by `|`.
+priv fn screen_text(t: larp.core.Terminal) -> str {
+    let rows: Vec<str> = []
+    for row in 0..t.rows() {
+        let text = row_text(t, row)
+        if !text.is_empty() { rows.push(text) }
+    }
+    std.text.join(rows, "|")
+}
+
+test "S011 select, copy, paste, and paste with the middle button" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // Without echo, so that only what the program prints is on the screen.
+        let s = open_test_session(c, ["sh", "-c", "stty -echo; echo 'one two'; exec cat"])?
+        s.window.show_maximized(true)
+        let hands = larp.platform.lend_hands(c)
+        let _ = run_for(mut s, 500)
+        let texts: Vec<str> = []
+        if hands is .Some(h) {
+            point_at(mut s, h, 0, 5)
+            for _ in 0..2 {
+                press_and_run(mut s, h, .Left, true)
+                press_and_run(mut s, h, .Left, false)
+            }
+            texts.push(s.terminal.selected_text())
+            press_and_run(mut s, h, .Middle, true)
+            press_and_run(mut s, h, .Middle, false)
+            h.tap(KEY_ENTER)
+            let _ = run_for(mut s, 150)
+            texts.push(screen_text(s.terminal))
+            // By dragging, from right to left.
+            point_at(mut s, h, 0, 2)
+            let _ = run_for(mut s, 500)
+            press_and_run(mut s, h, .Left, true)
+            point_at(mut s, h, 0, 0)
+            press_and_run(mut s, h, .Left, false)
+            texts.push(s.terminal.selected_text())
+            press_shortcut(mut s, h, KEY_C)
+            press_shortcut(mut s, h, KEY_V)
+            h.tap(KEY_ENTER)
+            let _ = run_for(mut s, 150)
+            texts.push(screen_text(s.terminal))
+        }
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert texts == ["two", "one two|two", "one", "one two|two|one"]
+    }
+}
+
+test "S011 several lines are only pasted after a yes" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let program = "stty -echo; printf 'aa\\nbb\\n'; exec cat"
+        let s = open_test_session(c, ["sh", "-c", program])?
+        s.window.show_maximized(true)
+        let hands = larp.platform.lend_hands(c)
+        let _ = run_for(mut s, 500)
+        let texts: Vec<str> = []
+        let questions: Vec<bool> = []
+        if hands is .Some(h) {
+            point_at(mut s, h, 0, 0)
+            press_and_run(mut s, h, .Left, true)
+            point_at(mut s, h, 1, 9)
+            press_and_run(mut s, h, .Left, false)
+            press_shortcut(mut s, h, KEY_C)
+            press_shortcut(mut s, h, KEY_V)
+            questions.push(s.question.is_some())
+            // Another key neither answers nor reaches the program.
+            h.tap(KEY_A)
+            let _ = run_for(mut s, 100)
+            questions.push(s.question.is_some())
+            h.tap(KEY_ESCAPE)
+            let _ = run_for(mut s, 100)
+            questions.push(s.question.is_some())
+            texts.push(screen_text(s.terminal))
+            press_shortcut(mut s, h, KEY_V)
+            h.tap(KEY_ENTER)
+            let _ = run_for(mut s, 150)
+            // The second line had no end yet.
+            h.tap(KEY_ENTER)
+            let _ = run_for(mut s, 150)
+            texts.push(screen_text(s.terminal))
+            s.configuration.settings.confirms_paste = false
+            press_shortcut(mut s, h, KEY_V)
+            questions.push(s.question.is_some())
+        }
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert questions == [true, true, false, false]
+        assert texts == ["aa|bb", "aa|bb|aa|bb"]
+    }
+}
+
+test "S011 dragging past the edge scrolls" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "seq 1000; sleep 20"])?
+        assert run_for(mut s, 400).is_none()
+        let l = s.painter.layout()
+        let middle = (l.height / 2).to_i64()
+        let press = larp.platform.ButtonPress {
+            button: .Left, is_down: true, x: 40, y: middle, time: 1
+        }
+        use_button(mut s, press)
+        move_pointer(mut s, 40, -3)
+        assert run_for(mut s, 300).is_none()
+        let near = s.terminal.scrolled()
+        move_pointer(mut s, 40, -200)
+        assert run_for(mut s, 300).is_none()
+        let far = s.terminal.scrolled() - near
+        // Back on the text it stops.
+        move_pointer(mut s, 40, middle)
+        let there = s.terminal.scrolled()
+        assert run_for(mut s, 150).is_none()
+        let still = s.terminal.scrolled()
+        move_pointer(mut s, 40, l.height.to_i64() + 500)
+        assert run_for(mut s, 600).is_none()
+        let end = s.terminal.scrolled()
+        use_button(mut s, larp.platform.ButtonPress { is_down: false, ..press })
+        let is_over = s.drag.is_none()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert near >= 3 && near <= 12
+        assert far > near * 3
+        assert still == there && end == 0 && is_over
+    }
+}

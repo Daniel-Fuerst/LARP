@@ -1,0 +1,51 @@
+// Copying, pasting, and the question before a paste that could run commands.
+namespace larp.app
+
+priv fn copy_selection(mut s: Session) needs { larp.platform.Desktop } {
+    if s.terminal.has_selection() {
+        let _ = s.window.offer_text(.Copied, s.terminal.selected_text())
+    }
+}
+
+/// Goes on with all transfers. A text that has arrived is pasted.
+priv fn move_texts(mut s: Session) needs { larp.platform.Desktop } {
+    match s.window.move_texts() {
+        .None => {}
+        .Some(.NotText) => s.painter.show_notice("Nothing was pasted: this is not text.")
+        .Some(.TooLarge) => s.painter.show_notice("Nothing was pasted: the text is too long.")
+        .Some(.Text { text }) => {
+            let is_risky = s.terminal.is_paste_risky(text)
+            if is_risky && s.configuration.settings.confirms_paste {
+                s.painter.ask(larp.core.paste_question(text))
+                s.question = .Some(text)
+            } else { send_paste(mut s, text) }
+        }
+    }
+}
+
+priv fn send_paste(mut s: Session, text: str) needs { larp.platform.Desktop } {
+    if text.is_empty() { return }
+    let _ = s.terminal.show_newest()
+    if !s.shell.send(s.terminal.encode_paste(text)) {
+        s.painter.show_notice("Nothing was pasted: the program does not take its input.")
+    }
+}
+
+/// While there is a question, Enter and Escape answer it and other keys do nothing. False if there
+/// is none.
+priv fn answer_question(mut s: Session, press: larp.core.KeyPress) -> bool
+    needs { larp.platform.Desktop } {
+    let .Some(text) = s.question.clone() else { return false }
+    if press.key != .Enter && press.key != .Escape { return true }
+    s.question = .None
+    let _ = s.painter.hide_notice()
+    if press.key == .Enter { send_paste(mut s, text) }
+    true
+}
+
+/// A program set the clipboard, which only works if the user allowed it.
+priv fn grant_clipboard_wish(mut s: Session) needs { larp.platform.Desktop } {
+    if s.terminal.take_clipboard_wish() is .Some(wish) {
+        let _ = s.window.offer_text(wish.kind, wish.text)
+    }
+}
