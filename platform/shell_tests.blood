@@ -1,0 +1,143 @@
+namespace larp.platform
+
+priv const SMALL: Size = Size { columns: 101, rows: 33, width: 808, height: 528 }
+
+/// Collects output until `wanted` appears or the shell ends. Fails after five seconds, so a
+/// mistake never hangs the tests.
+priv fn read_until(shell: Shell, wanted: str) -> str needs { Native } {
+    let all = std.bytes.Bytes.new()
+    let buffer = Vec.filled<u8>(4096, 0)
+    let deadline = std.perf.now_ns() + 5000000000
+    while std.perf.now_ns() < deadline {
+        match shell.read(mut buffer) {
+            .Bytes(n) => all.push_bytes(buffer[0..n])
+            .Nothing => shell.wait(50)
+            .Ended => break
+        }
+        let text = all.to_str() ?? ""
+        if wanted != "" && text.contains(wanted) { break }
+    }
+    all.to_str() ?? "not UTF-8"
+}
+
+priv fn is_process(number: i32) -> bool needs { Native } {
+    try { System.kill(number, 0)? == 0 } catch { std.os.Errno { .. } => false }
+}
+
+/// Runs a script to its end and gives its output, without the carriage returns the terminal adds.
+priv fn output_of(script: str) -> str needs { Native, std.sys.Env } fails { StartError } {
+    let shell = start_command(["/bin/sh", "-c", script.clone()], SMALL)?
+    let text = read_until(shell, "")
+    let _ = shell.wait_for_exit(5000)
+    shell.close()
+    text.replace("\r", "")
+}
+
+test "S002 the program gets the size and the names of the terminal" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        assert output_of("stty size; echo $$TERM $$COLORTERM")? == "33 101\nxterm-256color truecolor\n"
+    }
+}
+
+test "S002 the program leads its own session with the terminal as controlling terminal" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        // Fields 5 and 6 of the stat file: process group and session. Opening /dev/tty
+        // only works with a controlling terminal.
+        let script = "read _ _ _ _ g s t _ < /proc/$$$$/stat; [ $$g$$s = $$$$$$$$ ] && echo leads > /dev/tty"
+        assert output_of(script)? == "leads\n"
+    }
+}
+
+test "S002 the interrupt character stops only the program in the foreground" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let shell = start_command(["/bin/bash", "--norc", "-i"], SMALL)?
+        let _ = shell.write(std.bytes.of_str("echo go$$((40 + 2)); sleep 100\n"))
+        assert read_until(shell, "go42").contains("go42")
+        let _ = shell.write([3u8])
+        let _ = shell.write(std.bytes.of_str("echo alive$$((40 + 2))\n"))
+        assert read_until(shell, "alive42").contains("alive42")
+        shell.close()
+    }
+}
+
+test "S002 the end is noticed, the rest is read and the exit status is known" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let shell = start_command(["/bin/sh", "-c", "seq 1 500; exit 7"], SMALL)?
+        let pid = shell.process_number()
+        assert shell.wait_for_exit(5000) is .Some(7)
+        assert read_until(shell, "").ends_with("499\r\n500\r\n")
+        shell.close()
+        // A zombie would still have an entry.
+        assert !is_process(pid)
+    }
+}
+
+test "S002 the end is noticed even if a program in the background keeps the terminal" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let shell = start_command(["/bin/sh", "-c", "trap '' HUP; sleep 3 & echo done"], SMALL)?
+        assert read_until(shell, "done").contains("done")
+        assert shell.wait_for_exit(2000) is .Some(0)
+        shell.close()
+    }
+}
+
+test "S002 closing the terminal tells the program" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let shell = start_command(["/bin/sh", "-c", "echo up; exec sleep 100"], SMALL)?
+        assert read_until(shell, "up").contains("up")
+        let pid = shell.process_number()
+        shell.close()
+        assert !is_process(pid)
+    }
+}
+
+test "S002 a program that does not exist gives a clear error" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let message = try {
+            let shell = start_command(["/no/such/shell"], SMALL)?
+            shell.close()
+            "started"
+        } catch { StartError { message } => message }
+        assert message == "cannot start /no/such/shell: No such file or directory"
+    }
+}
+
+test "S002 the program inherits no open files" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        // An open file without the close-on-exec flag, as a library could leave it.
+        let leak = System.open(c"/dev/null", 0, 0)?
+        // The listing itself has the directory open as number 3.
+        assert output_of("ls /proc/self/fd | tr '\\n' ' '")? == "0 1 2 3 "
+        let _ = System.close(leak)
+    }
+}
+
+test "S002 the program inherits no changed signal handling" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let before = System.signal(SIGPIPE, IGNORE_SIGNAL)
+        let text = output_of("grep -E 'Sig(Blk|Ign)' /proc/self/status | tr -d '\\t'")?
+        let _ = System.signal(SIGPIPE, before)
+        assert text == "SigBlk:0000000000000000\nSigIgn:0000000000000000\n"
+    }
+}
+
+test "S002 the program is told a new size" {
+    provide { System, std.Unsafe, std.sys.SystemEnv } {
+        let script = "trap 'stty size; exit' WINCH; echo up; while :; do sleep 0.01; done"
+        let shell = start_command(["/bin/sh", "-c", script], SMALL)?
+        assert read_until(shell, "up").contains("up")
+        shell.resize(Size { columns: 40, rows: 10, width: 0, height: 0 })
+        assert read_until(shell, "").contains("10 40")
+        shell.close()
+    }
+}
+
+test "S002 the shell comes from SHELL, else from the user database" {
+    provide { System, std.Unsafe, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("SHELL", "/bin/mine")
+        assert default_shell() == "/bin/mine"
+        std.sys.Env.TestControl.set("SHELL", "")
+        assert default_shell().starts_with("/")
+        assert default_shell() != "/bin/mine"
+    }
+}

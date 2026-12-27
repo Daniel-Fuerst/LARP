@@ -1,8 +1,0 @@
-namespace larp.app
-
-test "S000 the program reports its name and version" {
-    provide { std.sys.Stdio.Capture } {
-        main()?
-        assert std.sys.Stdio.Capture.stdout_text()? == "LARP ${larp.core.VERSION}\n"
-    }
-}

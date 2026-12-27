@@ -1,0 +1,220 @@
+// Runs the shell, or another program, on a pseudo-terminal of our own (ADR 0004).
+namespace larp.platform
+
+/// The size of the terminal in cells and in pixels.
+@derive(Copy, Eq, Show)
+pub struct Size { pub columns: u64, pub rows: u64, pub width: u64, pub height: u64 }
+
+@derive(Eq, Show)
+pub struct StartError { pub message: str }
+
+/// What a read brought.
+@derive(Copy, Eq, Show)
+pub enum Portion {
+    Bytes(u64)
+    /// There is nothing to read at the moment.
+    Nothing
+    /// Nobody has the terminal open any more.
+    Ended
+}
+
+/// A running program and its terminal. `close` gives both back.
+pub linear struct Shell {
+    /// Our end of the pseudo-terminal. Reading and writing never block.
+    priv terminal: i32
+    priv process: i32
+    /// Becomes readable when the program has ended.
+    priv watcher: i32
+}
+
+/// The user's shell: `$SHELL`, or what the user database says.
+pub fn default_shell() -> str needs { Native, std.sys.Env } {
+    if std.sys.Env.var("SHELL") is .Some(path) && !path.is_empty() { return path.clone() }
+    if System.getpwuid(System.getuid()) is .Some(user) {
+        let path = text_at(user.read().shell)
+        if !path.is_empty() { return path }
+    }
+    "/bin/sh"
+}
+
+/// Starts a program on a new terminal. The first word is the program, looked up in `PATH` if it
+/// has no slash.
+pub fn start_command(command: [str], size: Size) -> Shell
+    needs { Native, std.sys.Env } fails { StartError } {
+    if command.is_empty() { fail StartError { message: "no program to start" } }
+    let terminal = try { open_terminal(size)? } catch {
+        e => fail StartError { message: "cannot open a terminal: ${e.message()}" }
+    }
+    let process = try { spawn(command, terminal)? } catch {
+        e => {
+            let _ = System.close(terminal)
+            fail StartError { message: "cannot start ${command[0]}: ${e.message()}" }
+        }
+    }
+    let watcher = try { System.pidfd_open(process, 0)? } catch {
+        e => {
+            let _ = System.close(terminal)
+            fail StartError { message: "cannot watch ${command[0]}: ${e.message()}" }
+        }
+    }
+    Shell { terminal, process, watcher }
+}
+
+priv fn open_terminal(size: Size) -> i32 needs { Native } fails { std.os.Errno } {
+    let terminal = System.posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC)?
+    errdefer { let _ = System.close(terminal) }
+    System.grantpt(terminal)?
+    System.unlockpt(terminal)?
+    System.fcntl(terminal, F_SETFL, O_RDWR | O_NONBLOCK)?
+    set_size(terminal, size)
+    terminal
+}
+
+priv fn set_size(terminal: i32, size: Size) needs { Native } {
+    let _ = System.set_window_size(terminal, TIOCSWINSZ, CWindowSize {
+        rows: to_short(size.rows), columns: to_short(size.columns)
+        width: to_short(size.width), height: to_short(size.height)
+    })
+}
+
+priv fn to_short(n: u64) -> u16 { std.num.min(n, 65535).to_u16() }
+
+/// None of our code runs between fork and exec: `posix_spawnp` does everything the program needs.
+priv fn spawn(command: [str], terminal: i32) -> i32
+    needs { Native, std.sys.Env } fails { std.os.Errno } {
+    let name: [u8; 64] = [0; 64]
+    check(System.ptsname_r(terminal, mut name))?
+    let actions = CSpawnActions { words: [0; 10] }
+    let attributes = CSpawnAttributes { words: [0; 42] }
+    let signals = CSignalSet { words: [0; 16] }
+    let process = CNumber { value: 0 }
+    provide { std.mem.Arena } {
+        check(System.actions_init(mut actions))?
+        defer { let _ = System.actions_destroy(mut actions) }
+        // The new session has no terminal yet. Opening one makes it the controlling terminal.
+        let path = c_text(name[0..length_of(name)])?
+        check(System.actions_open(mut actions, 0, path, O_RDWR, 0))?
+        check(System.actions_duplicate(mut actions, 0, 1))?
+        check(System.actions_duplicate(mut actions, 0, 2))?
+        check(System.actions_close_from(mut actions, 3))?
+
+        check(System.attributes_init(mut attributes))?
+        defer { let _ = System.attributes_destroy(mut attributes) }
+        check(System.attributes_mask(mut attributes, signals))?
+        let _ = System.sigfillset(mut signals)
+        check(System.attributes_default(mut attributes, signals))?
+        let flags = SPAWN_STARTS_SESSION | SPAWN_RESETS_SIGNALS | SPAWN_SETS_SIGNAL_MASK
+        check(System.attributes_flags(mut attributes, flags))?
+
+        let arguments: Vec<u64> = []
+        for word in command { arguments.push(c_text(word)?.as_ptr()) }
+        arguments.push(0)
+        let environment: Vec<u64> = []
+        for entry in std.sys.Env.vars_bytes() {
+            if is_replaced(entry.key) { continue }
+            let line = entry.key.clone()
+            line.push_byte(61)
+            line.push_bytes(entry.value)
+            environment.push(c_text(line)?.as_ptr())
+        }
+        for line in ["TERM=xterm-256color", "COLORTERM=truecolor"] {
+            environment.push(c_text(line)?.as_ptr())
+        }
+        environment.push(0)
+        let program = c_text(command[0])?
+        check(System.posix_spawnp(
+            mut process, program, actions, attributes, arguments, environment
+        ))?
+    }
+    process.value
+}
+
+/// Variables that describe the terminal LARP was started from, not the one it offers.
+priv fn is_replaced(name: [u8]) -> bool {
+    for other in ["TERM", "COLORTERM", "COLUMNS", "LINES", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"] {
+        if name == std.bytes.of_str(other) { return true }
+    }
+    false
+}
+
+/// Text for C. A zero byte inside would cut it short, so that is refused.
+priv fn c_text(bytes: [u8]) -> std.ffi.CStr needs { std.mem.Arena } fails { std.os.Errno } {
+    try { std.ffi.CStr.from_bytes(bytes)? } catch {
+        std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL }
+    }
+}
+
+priv fn length_of(name: [u8]) -> u64 {
+    for i in 0..name.len() { if name[i] == 0 { return i } }
+    name.len()
+}
+
+/// These C functions give the error itself instead of setting `errno`.
+priv fn check(code: i32) fails { std.os.Errno } { if code != 0 { fail std.os.Errno { code } } }
+
+/// Reads what is there, at most as much as fits.
+pub fn Shell.read(s: Shell, mut buffer: [u8]) -> Portion needs { Native } {
+    try {
+        let n = System.read(s.terminal, mut buffer)?
+        if n > 0 { Portion.Bytes(n.to_u64()) } else { Portion.Ended }
+    } catch {
+        // Linux reports EIO once the last program has closed the terminal.
+        std.os.Errno { code } =>
+            if code == std.os.EAGAIN || code == std.os.EINTR { .Nothing } else { .Ended }
+    }
+}
+
+/// Writes as much as the terminal takes and gives the number of bytes.
+pub fn Shell.write(s: Shell, bytes: [u8]) -> u64 needs { Native } {
+    try { System.write(s.terminal, bytes)?.to_u64() } catch { std.os.Errno { .. } => 0 }
+}
+
+pub fn Shell.resize(s: Shell, size: Size) needs { Native } { set_size(s.terminal, size) }
+
+/// Waits until there is output or the program has ended.
+pub fn Shell.wait(s: Shell, milliseconds: i32) needs { Native } {
+    let files = [
+        CPoll { file: s.terminal, events: POLLIN, results: 0 }
+        CPoll { file: s.watcher, events: POLLIN, results: 0 }
+    ]
+    let _ = System.poll(mut files, 2, milliseconds)
+}
+
+/// The exit status once the program has ended, as a shell reports it: 128 and the signal's number
+/// if a signal ended it. Also gives the process back to the system.
+pub fn Shell.exit_status(mut s: Shell) -> Option<u8> needs { Native } {
+    let status = CNumber { value: 0 }
+    let ended = try { System.waitpid(s.process, mut status, WNOHANG)? } catch {
+        std.os.Errno { .. } => 0
+    }
+    if ended != s.process { return .None }
+    s.process = 0
+    let signal = status.value & 0x7f
+    .Some(if signal != 0 { (128 + signal).to_u8() } else { ((status.value >> 8) & 0xff).to_u8() })
+}
+
+pub fn Shell.wait_for_exit(mut s: Shell, milliseconds: i32) -> Option<u8> needs { Native } {
+    let files = [CPoll { file: s.watcher, events: POLLIN, results: 0 }]
+    let _ = System.poll(mut files, 1, milliseconds)
+    s.exit_status()
+}
+
+pub fn Shell.process_number(s: Shell) -> i32 { s.process }
+
+/// Closes the terminal, which tells every program in it, and gives the process back.
+pub fn Shell.close(move s: Shell) needs { Native } {
+    let Shell { terminal, process, watcher } = move s
+    let _ = System.close(terminal)
+    if process != 0 {
+        let _ = try { System.kill(process, SIGHUP)? } catch { std.os.Errno { .. } => 0 }
+        // Programs usually end at once. One that does not is left alone; it belongs to the system
+        // as soon as LARP ends.
+        let files = [CPoll { file: watcher, events: POLLIN, results: 0 }]
+        let _ = System.poll(mut files, 1, 50)
+        let status = CNumber { value: 0 }
+        let _ = try { System.waitpid(process, mut status, WNOHANG)? } catch {
+            std.os.Errno { .. } => 0
+        }
+    }
+    let _ = System.close(watcher)
+}

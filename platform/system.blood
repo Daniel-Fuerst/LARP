@@ -1,0 +1,110 @@
+// Everything LARP uses from the C library, in one place. Only this package can call it.
+namespace larp.platform
+
+@repr(C) @derive(Copy)
+priv struct CNumber { value: i32 }
+
+@repr(C) @derive(Copy)
+priv struct CWindowSize { rows: u16, columns: u16, width: u16, height: u16 }
+
+@repr(C) @derive(Copy)
+priv struct CPoll { file: i32, events: i16, results: i16 }
+
+// Opaque in C. The sizes are those of glibc on x86-64.
+@repr(C)
+priv struct CSpawnActions { words: [u64; 10] }
+
+@repr(C)
+priv struct CSpawnAttributes { words: [u64; 42] }
+
+@repr(C)
+priv struct CSignalSet { words: [u64; 16] }
+
+/// An entry of the user database. The texts are addresses, to be read with `text_at`.
+@repr(C) @derive(Copy)
+priv struct CUser {
+    name: u64
+    password: u64
+    number: u32
+    group: u32
+    info: u64
+    home: u64
+    shell: u64
+}
+
+pub extern service System {
+    fn open(path: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open"
+    fn close(file: i32) -> i32 = "close"
+    fn read(file: i32, mut buffer: [u8]) -> i64 fails { std.os.Errno } = "read"
+    fn write(file: i32, bytes: [u8]) -> i64 fails { std.os.Errno } = "write"
+    fn fcntl(file: i32, command: i32, ...value: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn poll(@ptr mut files: [CPoll], count: u64, milliseconds: i32) -> i32 = "poll"
+
+    fn posix_openpt(flags: i32) -> i32 fails { std.os.Errno } = "posix_openpt"
+    fn grantpt(file: i32) -> i32 fails { std.os.Errno } = "grantpt"
+    fn unlockpt(file: i32) -> i32 fails { std.os.Errno } = "unlockpt"
+    fn ptsname_r(file: i32, mut name: [u8]) -> i32 = "ptsname_r"
+    fn set_window_size(file: i32, request: u64, ...size: CWindowSize) -> i32 = "ioctl"
+
+    fn actions_init(mut a: CSpawnActions) -> i32 = "posix_spawn_file_actions_init"
+    fn actions_destroy(mut a: CSpawnActions) -> i32 = "posix_spawn_file_actions_destroy"
+    fn actions_open(
+        mut a: CSpawnActions, file: i32, path: std.ffi.CStr, flags: i32, mode: u32
+    ) -> i32 = "posix_spawn_file_actions_addopen"
+    fn actions_duplicate(mut a: CSpawnActions, from: i32, to: i32) -> i32 =
+        "posix_spawn_file_actions_adddup2"
+    fn actions_close_from(mut a: CSpawnActions, first: i32) -> i32 =
+        "posix_spawn_file_actions_addclosefrom_np"
+    fn attributes_init(mut a: CSpawnAttributes) -> i32 = "posix_spawnattr_init"
+    fn attributes_destroy(mut a: CSpawnAttributes) -> i32 = "posix_spawnattr_destroy"
+    fn attributes_flags(mut a: CSpawnAttributes, flags: i16) -> i32 = "posix_spawnattr_setflags"
+    fn attributes_mask(mut a: CSpawnAttributes, set: CSignalSet) -> i32 =
+        "posix_spawnattr_setsigmask"
+    fn attributes_default(mut a: CSpawnAttributes, set: CSignalSet) -> i32 =
+        "posix_spawnattr_setsigdefault"
+    fn posix_spawnp(
+        mut process: CNumber, file: std.ffi.CStr, actions: CSpawnActions
+        attributes: CSpawnAttributes, @ptr arguments: [u64], @ptr environment: [u64]
+    ) -> i32 = "posix_spawnp"
+
+    fn sigfillset(mut set: CSignalSet) -> i32 = "sigfillset"
+    fn signal(number: i32, handler: u64) -> u64 = "signal"
+    fn kill(process: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    fn waitpid(process: i32, mut status: CNumber, options: i32) -> i32 fails { std.os.Errno } =
+        "waitpid"
+    fn pidfd_open(process: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
+
+    fn getuid() -> u32 = "getuid"
+    fn getpwuid(number: u32) -> Option<std.ffi.Ptr<CUser>> = "getpwuid"
+}
+
+/// What the functions of this package need. `std.Unsafe` is for reading what C points to.
+pub bundle Native = { System, std.Unsafe }
+
+/// Copies text that belongs to C. Empty if there is none, or if it is not UTF-8.
+priv fn text_at(address: u64) -> str needs { std.Unsafe } {
+    if address == 0 { return "" }
+    let start: std.ffi.Ptr<u8> = std.ffi.Ptr.from_raw(address)
+    let bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while start.read_at(i) != 0 {
+        bytes.push_byte(start.read_at(i))
+        i = i + 1
+    }
+    bytes.to_str() ?? ""
+}
+
+priv const O_RDWR: i32 = 0x2
+priv const O_NOCTTY: i32 = 0x100
+priv const O_NONBLOCK: i32 = 0x800
+priv const O_CLOEXEC: i32 = 0x80000
+priv const F_SETFL: i32 = 4
+priv const TIOCSWINSZ: u64 = 0x5414
+priv const POLLIN: i16 = 1
+priv const WNOHANG: i32 = 1
+priv const SIGHUP: i32 = 1
+priv const SIGPIPE: i32 = 13
+priv const IGNORE_SIGNAL: u64 = 1
+priv const SPAWN_RESETS_SIGNALS: i16 = 0x4
+priv const SPAWN_SETS_SIGNAL_MASK: i16 = 0x8
+priv const SPAWN_STARTS_SESSION: i16 = 0x80

@@ -1,6 +1,16 @@
 namespace larp.platform
 
-/// Writes one line to standard output.
-pub fn print_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("$text\n")?
+pub fn print_text(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
 }
+
+/// Tells the user about a problem on standard error.
+pub fn print_error(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("larp: $message")
+}
+
+pub fn print_bytes(bytes: [u8]) -> bool needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(bytes)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn command_line() -> Vec<str> needs { std.sys.Env } { std.os.args() }

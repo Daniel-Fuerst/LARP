@@ -1,5 +1,14 @@
 Package {
     name: "larp.platform"
-    caps: [.Stdio]
+    caps: [.Env, .Stdio]
     deps: [Dep { name: "larp.core", caps: [] }]
+    ffi: Ffi {
+        symbols: [
+            "open", "close", "read", "write", "fcntl", "poll", "ioctl"
+            "posix_openpt", "grantpt", "unlockpt", "ptsname_r"
+            "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
+            "sigfillset", "signal", "kill", "waitpid", "pidfd_open"
+            "getuid", "getpwuid"
+        ]
+    }
 }

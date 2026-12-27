@@ -1,11 +1,13 @@
 Package {
     name: "larp.app"
     entry: "larp.app.main"
-    caps: [.Stdio]
+    caps: [.Env, .Stdio]
     test_caps: [.Fs, .Stdio]
     deps: [
         Dep { name: "larp.core", caps: [] }
         Dep { name: "larp.render", caps: [] }
-        Dep { name: "larp.platform", caps: [.Stdio] }
+        Dep { name: "larp.platform", caps: [.Env, .Stdio], allow_ffi: true }
     ]
+    // Opens no C function. Without it, `main` could not open unsafe access for `larp.platform`.
+    ffi: Ffi {}
 }
