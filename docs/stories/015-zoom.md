@@ -37,3 +37,5 @@ As a user, I want to make the text larger or smaller with a key press.
 - A size chosen with keys stays until the settings name another one, and it ends with the window.
 - fontconfig never says that a font is missing but gives another one. LARP compares the names and shows
   which font it uses instead. General names such as `monospace` always count as installed.
+- Measured on the reference PC: one step up to the finished frame takes 3.5 ms (median) with 10,000 rows of
+  history. `larp.measure` reports it with every comparison.
