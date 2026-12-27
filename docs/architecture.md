@@ -8,9 +8,9 @@ One workspace with the four layers (ADR 0002) and one package that measures them
 
 | Folder | Package | Contains today | May use |
 |---|---|---|---|
-| `core/` | `larp.core` | terminal: parser, screen, sequences; theme and settings; version | nothing outside itself |
+| `core/` | `larp.core` | terminal: parser, screen, sequences, keys; theme and settings; version | nothing outside itself |
 | `render/` | `larp.render` | the painter: screen to pixels | `core` |
-| `platform/` | `larp.platform` | pseudo-terminal and shell, window, fonts, waiting, standard output | `core`, the system |
+| `platform/` | `larp.platform` | pseudo-terminal and shell, window, keyboard, fonts, waiting, standard output | `core`, the system |
 | `app/` | `larp.app` | `main`, options, the event loop, layer check | all three, the system only through `platform` |
 | `measure/` | `larp.measure` | timings that need the real system; not part of LARP | `platform` |
 
@@ -25,6 +25,11 @@ where LARP waits, and it waits without end if there is nothing to do. Tests driv
 At the start the program comes first, then the window, then the font, because program and compositor work
 at the same time. The compositor decides about scale and size, so the layout has to wait for its answer.
 
+A key press goes from `Window.next_event` through `Terminal.encode_key` to `Shell.send`. `send` never
+blocks. What the program does not take at once stays in a buffer of at most 1 MB, and `Waiter.follow_input`
+watches for room only while something is left. A turn reads at most one portion of output, so a key never
+waits longer than that.
+
 ## The terminal in `core`
 
 `Terminal` turns the output of a program into a screen. `Terminal.new(columns, rows)` creates it,
@@ -38,6 +43,7 @@ at the same time. The compositor decides about scale and size, so the layout has
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
 | `grid.blood` | Cells of one screen: erase, insert, delete, scroll |
+| `keys.blood` | What a program receives for a key |
 | `cell.blood`, `style.blood` | A cell in 8 bytes; the table of styles that cells refer to |
 
 **Adding a sequence:** write a function in the matching file in `sequences/`, add one line to
@@ -76,9 +82,10 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `buffers.blood` | Memory shared with the compositor; copies the lines a buffer missed |
 | `wayland.blood`, `vendor/` | Calls, request numbers and tables of the protocols |
 | `events.blood` | How events get from C to Blood |
+| `keyboard.blood` | Key numbers to characters with xkbcommon; dead keys; repetition |
 | `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
 | `waiting.blood` | `epoll` |
-| `headless.blood` | A private KWin without a display, for tests and measurements |
+| `headless.blood` | A private KWin without a display and hands that press its keys, for tests and measurements |
 
 - **No code of LARP runs inside a callback.** The library calls one function for every event. It copies the
   event into a queue in C memory, and `next_event` reads the queue later as ordinary data.
@@ -87,11 +94,13 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
   `handle_event`.
 - **Frames follow the compositor.** `can_show` is false until the last frame was shown, so a hidden window
   draws nothing. After a pause it is true, so the first change is drawn at once.
+- **LARP repeats held keys itself**, as Wayland wants it. `next_deadline` says when, and nothing else
+  makes LARP wake up without an event.
 - **Pixels are those of the display.** The window has logical pixels only where Wayland wants them.
 
 ## The shell in `platform`
 
-`start_command(words, size)` runs a program on a new pseudo-terminal and gives a `Shell`; `read`, `write`,
+`start_command(words, size)` runs a program on a new pseudo-terminal and gives a `Shell`; `read`, `send`,
 `resize`, `exit_status` and `close` work on it. Nothing in it blocks except `wait` and `close`, which waits
 at most 50 ms for the program to end.
 

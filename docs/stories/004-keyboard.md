@@ -1,6 +1,6 @@
 # S004: Typing reaches the shell
 
-- **Status:** Confirmed · **Order:** 5 · **Depends on:** S003
+- **Status:** In review · **Order:** 5 · **Depends on:** S003
 
 ## Story
 
@@ -40,3 +40,12 @@ As a user, I want every key to do what I expect in the shell and in programs, wi
 
 - Core: a table of keys, modes and expected bytes.
 - Platform: layouts through `xkbcommon` with fixed keymaps.
+- App: real key presses through KWin's input injection, from the compositor to the program and back.
+
+## Notes
+
+- The keypad always sends what is printed on its keys. Application keypad mode (`ESC =`) is not supported;
+  see `unrefined.md`.
+- LARP keeps at most 1 MB of input for a program that does not read. Further input is dropped.
+- The layout is read after the first frame, because that takes longer than the frame may wait. The table
+  for dead keys is read with the first dead key.

@@ -76,12 +76,29 @@ The attributes are stored with every cell. S003 and S013 draw them.
 |---|---|---|---|
 | 4 | IRM | printing moves the rest of the row | S001 insert mode moves the rest of the line |
 | 20 | LNM | line feed includes a carriage return | S001 line feed can include a carriage return |
+| ? 1 | DECCKM | cursor keys, Home and End start with `ESC O` instead of `ESC [` | S004 a program can ask for other cursor keys |
 | ? 6 | DECOM | positions count from the scroll region | S001 positions can count from the region |
 | ? 7 | DECAWM | wrap at the right edge, on at the start | S001 wrapping can be switched off |
 | ? 25 | DECTCEM | show the cursor | S001 the cursor can be hidden |
 | ? 47, ? 1047 | | alternate screen; 1047 clears it when leaving | S001 older ways to the alternate screen |
 | ? 1048 | | save and restore the cursor | S001 older ways to the alternate screen |
 | ? 1049 | | save the cursor and show an empty alternate screen, or undo both | S001 the alternate screen gives back content and cursor |
+
+## Keys
+
+What a program receives, as from xterm (`core/keys.blood`). `m` is 1 plus 1 for Shift, 2 for Alt and 4 for
+Ctrl.
+
+| Key | Alone | With modifiers | Test |
+|---|---|---|---|
+| Characters | UTF-8 | Ctrl: control character; Alt: `ESC` in front | S004 Ctrl sends control characters |
+| Up, Down, Right, Left, Home, End | `CSI A`, `B`, `C`, `D`, `H`, `F`; see mode ? 1 | `CSI 1 ; m A` | S004 special keys send what xterm sends |
+| Insert, Delete, Page Up, Page Down | `CSI 2 ~`, `3 ~`, `5 ~`, `6 ~` | `CSI 2 ; m ~` | S004 special keys send what xterm sends |
+| F1 to F4 | `ESC O P` to `ESC O S` | `CSI 1 ; m P` | S004 function keys send what xterm sends |
+| F5 to F12 | `CSI 15 ~`, `17 ~` to `21 ~`, `23 ~`, `24 ~` | `CSI 15 ; m ~` | S004 function keys send what xterm sends |
+| Enter, Escape | CR, `ESC` | Alt: `ESC` in front | S004 special keys send what xterm sends |
+| Tab | HT | Shift: `CSI Z`; Alt: `ESC` in front | S004 special keys send what xterm sends |
+| Backspace | DEL (0x7f) | Ctrl: BS (0x08); Alt: `ESC` in front | S004 special keys send what xterm sends |
 
 ## Rules for all sequences
 
@@ -101,5 +118,7 @@ The attributes are stored with every cell. S003 and S013 draw them.
 - Status requests such as `CSI c` and `CSI 6 n` get no answer. No story covers them yet, see
   [unrefined.md](stories/unrefined.md).
 - Characters without width, such as combining accents, are left out until S014.
-- Later stories add: cursor keys (S004), scrollback and `CSI 3 J` (S007), cursor shapes (S009), marked
+- Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
+  on its keys.
+- Later stories add: scrollback and `CSI 3 J` (S007), cursor shapes (S009), marked
   pasting (S011), mouse and focus (S012), titles, links and the bell (S016).
