@@ -1,5 +1,6 @@
-// Finds the handler for a recognised sequence. A new sequence needs one line here and a function of its
-// own in one of the files next to this one. Unknown sequences do nothing. `docs/sequences.md` lists all.
+// Finds the handler for a recognised sequence. A new sequence needs one line here and a function of
+// its own in one of the files next to this one. Unknown sequences do nothing. `docs/sequences.md`
+// lists all.
 namespace larp.core
 
 priv fn run_control(mut t: Terminal, b: u8) {

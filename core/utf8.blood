@@ -1,5 +1,6 @@
-// Reads UTF-8 one byte at a time, so that a character may arrive in pieces. Invalid input is replaced
-// in the way the Unicode standard recommends: one replacement for each part that could not go on.
+// Reads UTF-8 one byte at a time, so that a character may arrive in pieces. Invalid input is
+// replaced in the way the Unicode standard recommends: one replacement for each part that could not
+// go on.
 namespace larp.core
 
 pub const REPLACEMENT: u32 = 0xfffd

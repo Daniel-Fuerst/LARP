@@ -21,6 +21,11 @@ As a user, I want the programs I use every day to work without surprises.
 - When it is replayed in the tests
 - Then the final screen matches the stored one
 
+**Scenario: screen functions of S001**
+- When these programs use the alternate screen, scroll regions, line drawing, wide characters, colours or
+  the background colour for erasing
+- Then the screen looks the same as in xterm, and leaving them restores the earlier content and cursor
+
 **Scenario: vttest**
 - When the parts of `vttest` that apply are run
 - Then the results are listed in `docs/sequences.md`, with a reason for every deviation

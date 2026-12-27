@@ -1,5 +1,5 @@
-// The cells of one screen and the operations on them. A grid knows neither the cursor nor sequences.
-// Ranges of columns and rows include their start and exclude their end.
+// The cells of one screen and the operations on them. A grid knows neither the cursor nor
+// sequences. Ranges of columns and rows include their start and exclude their end.
 namespace larp.core
 
 priv struct Grid {
@@ -34,8 +34,8 @@ priv fn set_cell(mut g: Grid, row: u64, column: u64, cell: Cell) {
     g.cells[at] = cell
 }
 
-/// Removes a wide character that has one half on each side of `column`, so that changing one side never
-/// leaves half a character on the other.
+/// Removes a wide character that has one half on each side of `column`, so that changing one side
+/// never leaves half a character on the other.
 @inline
 priv fn split_at(mut g: Grid, row: u64, column: u64, blank: Cell) {
     if column == 0 || column >= g.columns { return }
@@ -95,7 +95,8 @@ priv fn scroll_down(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
     clear_rows(mut g, from, from + n, blank)
 }
 
-/// Moves every row up by `n` and the first `n` to the end, by turning round both parts and then all.
+/// Moves every row up by `n` and the first `n` to the end, by turning round both parts and then
+/// all.
 priv fn rotate_rows(mut g: Grid, from: u64, to: u64, n: u64) {
     if n == 0 || n == to - from { return }
     if n == 1 {

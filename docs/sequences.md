@@ -1,0 +1,105 @@
+# Supported sequences
+
+What LARP understands today, and the test that covers it. Where behaviour is unclear, xterm is the
+reference (ADR 0004). Everything not listed is recognised, skipped and has no effect. All tests are in
+`core/`; their names start with the story ID.
+
+`ESC` is byte 0x1b, `CSI` is `ESC [`, `n` is a number. A number that is left out or zero counts as 1,
+unless a default is given.
+
+## Control characters
+
+| Input | Effect | Test |
+|---|---|---|
+| BS (0x08) | one column left | S001 backspace stops at the edge |
+| HT (0x09) | next tab stop | S001 tabs |
+| LF, VT, FF (0x0a to 0x0c) | next row, scrolls at the bottom | S001 text with line breaks |
+| CR (0x0d) | first column | S001 text with line breaks |
+| SO, SI (0x0e, 0x0f) | use character set G1, G0 | S001 line drawing characters |
+| CAN, SUB (0x18, 0x1a) | drop the sequence that was begun | S001 parser starts over when a sequence is cut off |
+
+## Escape sequences
+
+| Input | Name | Effect | Test |
+|---|---|---|---|
+| `ESC 7`, `ESC 8` | DECSC, DECRC | save and restore cursor, style, origin mode, character sets | S001 save and restore the cursor |
+| `ESC D`, `ESC E`, `ESC M` | IND, NEL, RI | next row, start of next row, previous row; scroll at the edge | S001 index, reverse index and next line |
+| `ESC H` | HTS | set a tab stop | S001 tabs |
+| `ESC c` | RIS | full reset | S001 full reset |
+| `ESC ( 0`, `ESC ( B` | SCS | G0 is line drawing or ASCII; `)` for G1 | S001 line drawing characters |
+| `ESC # 8` | DECALN | fill the screen with `E` | S001 alignment pattern |
+
+## Control sequences
+
+| Input | Name | Effect | Test |
+|---|---|---|---|
+| `CSI n A`, `B` | CUU, CUD | up, down, limited by the scroll region | S001 the region limits relative movement |
+| `CSI n C`, `D`, `a`, `e` | CUF, CUB, HPR, VPR | right, left, right, down | S001 relative movement stops at the edges |
+| `CSI n E`, `F` | CNL, CPL | start of a following or previous row | S001 relative movement stops at the edges |
+| `CSI n G`, `` ` ``, `d` | CHA, HPA, VPA | column, column, row | S001 absolute positions |
+| `CSI n ; n H`, `f` | CUP, HVP | row and column | S001 absolute positions |
+| `CSI n I`, `Z` | CHT, CBT | tab stops forward, backward | S001 tabs |
+| `CSI n g` | TBC | 0 (default) removes this tab stop, 3 all | S001 tabs |
+| `CSI n J` | ED | erase 0 (default) to the end, 1 from the start, 2 everything | S001 erase in display |
+| `CSI n K` | EL | the same for the row | S001 erase in line |
+| `CSI n X`, `@`, `P` | ECH, ICH, DCH | erase, insert, delete characters | S001 erase, insert and delete characters |
+| `CSI n L`, `M` | IL, DL | insert, delete lines | S001 insert and delete lines |
+| `CSI n S`, `T` | SU, SD | scroll up, down | S001 scrolling stays inside the region |
+| `CSI n b` | REP | repeat the last character, at most one screen full | S001 repeat the last character |
+| `CSI n ; n r` | DECSTBM | scroll region, at least two rows | S001 scrolling stays inside the region |
+| `CSI s`, `CSI u` | SCOSC, SCORC | like `ESC 7` and `ESC 8` | S001 save and restore the cursor |
+| `CSI ! p` | DECSTR | soft reset, keeps the text | S001 soft reset keeps the text |
+| `CSI ... m` | SGR | see below | S001 text attributes |
+
+## Colours and attributes (SGR)
+
+| Code | Effect | Test |
+|---|---|---|
+| 0 | everything off | S001 text attributes |
+| 1, 2, 3, 5 or 6, 7, 8, 9 | bold, dim, italic, blink, inverse, hidden, struck through | S001 text attributes |
+| 22, 23, 25, 27, 28, 29 | the same off; 22 for bold and dim | S001 text attributes |
+| 4, 21, 24 | underline, double underline, off | S001 kinds of underline |
+| `4:0` to `4:5` | off, single, double, curly, dotted, dashed | S001 kinds of underline |
+| 30–37, 90–97, 39 | foreground: colours 0–7, 8–15, default | S001 the 16 colours |
+| 40–47, 100–107, 49 | background | S001 the 16 colours |
+| `38;5;N`, `38;2;R;G;B` | foreground from 256 colours or as true colour; 48 background, 58 underline | S001 256 colours and true colour |
+| `38:5:N`, `38:2:R:G:B`, `38:2::R:G:B` | the same with colons | S001 256 colours and true colour |
+| 59 | underline in the colour of the text | S001 256 colours and true colour |
+
+The attributes are stored with every cell. S003 and S013 draw them.
+
+## Modes
+
+`CSI n h` switches on, `CSI n l` off; with `?` for the private ones.
+
+| Mode | Name | Effect | Test |
+|---|---|---|---|
+| 4 | IRM | printing moves the rest of the row | S001 insert mode moves the rest of the line |
+| 20 | LNM | line feed includes a carriage return | S001 line feed can include a carriage return |
+| ? 6 | DECOM | positions count from the scroll region | S001 positions can count from the region |
+| ? 7 | DECAWM | wrap at the right edge, on at the start | S001 wrapping can be switched off |
+| ? 25 | DECTCEM | show the cursor | S001 the cursor can be hidden |
+| ? 47, ? 1047 | | alternate screen; 1047 clears it when leaving | S001 older ways to the alternate screen |
+| ? 1048 | | save and restore the cursor | S001 older ways to the alternate screen |
+| ? 1049 | | save the cursor and show an empty alternate screen, or undo both | S001 the alternate screen gives back content and cursor |
+
+## Rules for all sequences
+
+- **UTF-8 only.** Each invalid part becomes one U+FFFD (S001 parser replaces invalid UTF-8).
+- **C1 characters** U+0080 to U+009F act like their escape sequences, as in xterm. The single bytes 0x80
+  to 0x9f are invalid UTF-8 and do not (S001 parser takes C1 characters like their escape sequences).
+- **Limits:** 32 numbers per sequence, further ones are dropped; numbers end at 65535 (S001 parser limits
+  numbers and their count).
+- **Strings** (`ESC ]`, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) are skipped up to their end and not stored
+  (S001 parser skips strings up to their end).
+- **Erased cells** take the current background colour (S001 erased cells take the background colour).
+
+## Known gaps
+
+- xterm was not available for a direct comparison. The expected results come from knowledge of its
+  behaviour, not from running it. S017 checks against `vttest`.
+- Status requests such as `CSI c` and `CSI 6 n` get no answer. No story covers them yet, see
+  [unrefined.md](stories/unrefined.md).
+- Characters without width, such as combining accents, are left out until S014.
+- Later stories add: cursor keys (S004), scrollback and `CSI 3 J` (S007), cursor shapes (S009), marked
+  pasting (S011), mouse and focus (S012), titles, links and the bell (S016).

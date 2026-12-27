@@ -3,9 +3,12 @@ namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
 priv const FRAGMENTS: [str; 44] = [
-    "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1", "7",
-    "99999999999", "H", "J", "K", "L", "M", "P", "@", "X", "S", "T", "b", "r", "m", "h", "l", "\r", "\n",
-    "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l", "\x1b[38;2;", "\x1b[2;5r",
+    "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
+    "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
+    "X", "S", "T", "b", "r", "m", "h", "l",
+    "\r", "\n",
+    "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l",
+    "\x1b[38;2;", "\x1b[2;5r",
     "\x1b[4h", "\x1b(0", "\x1bM"
 ]
 
@@ -53,7 +56,9 @@ priv fn check_grid(g: Grid, styles: u64) needs { std.test.Asserts } {
             let cell = cell_at(g, row, column)
             assert cell.style_number().to_u64() < styles
             // The halves of a wide character only appear together.
-            if cell.is_wide() { assert column + 1 < g.columns && cell_at(g, row, column + 1).is_tail() }
+            if cell.is_wide() {
+                assert column + 1 < g.columns && cell_at(g, row, column + 1).is_tail()
+            }
             if cell.is_tail() { assert column > 0 && cell_at(g, row, column - 1).is_wide() }
         }
     }
@@ -128,7 +133,8 @@ test "S001 endless sequences and huge numbers use no memory" {
         for _ in 0..50000 { long.push_str("9;") }
         long.push_byte(0x18)
     }
-    long.push_str("\x1b[99999999999999999999b\x1b[4294967296A\x1b[18446744073709551616;1H\x1b[99999S")
+    long.push_str("\x1b[99999999999999999999b\x1b[4294967296A")
+    long.push_str("\x1b[18446744073709551616;1H\x1b[99999S")
     long.push_str("\x1b[99999L\x1b[99999@\x1b[99999X\x1b[99999I\x1b[99999Zok")
     let before = std.perf.heap_allocs()
     t.feed(long.view_of())
@@ -169,14 +175,36 @@ test "S001 dropping unused styles keeps those of the hidden screen" {
     t.feed("\x1b[?1049l")
     assert text_of_screen(t) == "greenX\n"
     assert t.style_of(t.cell(0, 4)) == Style { foreground: .Palette(2), ..Style.plain() }
-    assert t.style_of(t.cell(0, 5)) == Style { background: .Palette(5), bold: true, ..Style.plain() }
+    let last = Style { background: .Palette(5), bold: true, ..Style.plain() }
+    assert t.style_of(t.cell(0, 5)) == last
+}
+
+test "S001 the style table may fill up in the middle of a text" {
+    // Every fill level, so that one of them runs out exactly when the wrapped text scrolls.
+    for level in 0u64..100 {
+        let t = Terminal.new(4, 1)
+        for i in 0..level { t.feed("\x1b[38;5;${i + 100}mx") }
+        t.feed("\x1b[0;31;44m\r\x1b[Kabcdefgh")
+        check_state(t)
+        for column in 0..4 {
+            let expected = Style {
+                foreground: .Palette(1), background: .Palette(4), ..Style.plain()
+            }
+            assert t.style_of(t.cell(0, column)) == expected
+        }
+        // The same without erasing first, so that the blank style is new when the text scrolls.
+        t.feed("\x1b[0;32;45mabcdefgh")
+        check_state(t)
+        assert t.style_of(t.cell(0, 3)).foreground == .Palette(2)
+    }
 }
 
 test "S001 ordinary output does not allocate" {
     let t = Terminal.new(80, 24)
     let input = std.bytes.Bytes.new()
     for i in 0u64..500 {
-        input.push_str("\x1b[${i % 24 + 1};${i % 70 + 1}H\x1b[3${i % 8};1mtext 一 é\x1b[0m\x1b[K\r\n")
+        input.push_str("\x1b[${i % 24 + 1};${i % 70 + 1}H\x1b[3${i % 8};1mtext 一 é")
+        input.push_str("\x1b[0m\x1b[K\r\n")
     }
     let before = std.perf.heap_allocs()
     t.feed(input.view_of())

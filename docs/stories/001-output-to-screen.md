@@ -1,6 +1,6 @@
 # S001: Program output becomes a correct screen
 
-- **Status:** Confirmed · **Order:** 2 · **Depends on:** S000
+- **Status:** In review · **Order:** 2 · **Depends on:** S000
 
 ## Story
 
@@ -44,4 +44,7 @@ that what I see is what the program meant.
 ## Notes
 
 - Only `larp.core`, no window yet. Starts `docs/sequences.md`.
-- Wide characters take two cells from the beginning; drawing them properly is S014.
+- Wide characters take two cells from the beginning; drawing them properly is S014. Characters without
+  width are left out until then.
+- The throughput targets are in `docs/benchmarks.md`, the supported sequences in `docs/sequences.md`.
+- Nothing here is drawn, so there are no theme values.

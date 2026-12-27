@@ -42,8 +42,23 @@ average about 10 on 20 threads):
 | Identical code, five comparisons | -0.5 % to +0.3 % |
 | Reference benchmark with 8 % more work | +8.3 %, refused |
 
-5 % is ten times the noise seen and still finds the planted slowdown. The reference benchmark hardly uses
-memory. Benchmarks that do may vary more, so check the noise again when S001 adds the first real ones.
-The value is `TOLERANCE_PERMILLE` in `tools/main.blood`.
+5 % is ten times the noise of the reference benchmark and still finds the planted slowdown. The
+benchmarks of S001 vary more: -1.6 % to +1.5 % in one comparison of identical code. The value is
+`TOLERANCE_PERMILLE` in `tools/main.blood`.
 
 Benchmarks never run at the same time as each other or as the tests, because that would falsify them.
+
+## Throughput of the terminal (S001)
+
+Output to an 80x24 screen in `core`, without drawing. Measured on 2026-12-27 on the same PC; nothing is
+allocated. The targets are about three quarters of the first measurement. The comparison with `main`
+catches single slowdowns, the target many small ones that add up. It is not checked automatically.
+
+| Benchmark | Measured | Target |
+|---|---|---|
+| `bench_s001_plain_text` | 1,070 MB/s | 800 MB/s |
+| `bench_s001_coloured_text` | 280 MB/s | 210 MB/s |
+| `bench_s001_cursor_movement` | 258 MB/s | 190 MB/s |
+| `bench_s001_unicode_text` | 188 MB/s | 140 MB/s |
+
+`blood bench -k s001` shows the current values.

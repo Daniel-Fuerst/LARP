@@ -56,7 +56,8 @@ priv fn underline_bits(u: Underline) -> u64 {
 @overflow(wrap)
 priv fn hash_style(s: Style) -> u64 {
     let flags = flag(s.bold, 0) | flag(s.dim, 1) | flag(s.italic, 2) | flag(s.blink, 3)
-        | flag(s.inverse, 4) | flag(s.hidden, 5) | flag(s.struck, 6) | (underline_bits(s.underline) << 7)
+        | flag(s.inverse, 4) | flag(s.hidden, 5) | flag(s.struck, 6)
+        | (underline_bits(s.underline) << 7)
     let h = colour_bits(s.foreground) | (colour_bits(s.background) << 32)
     h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9
     h = h ^ colour_bits(s.underline_colour) ^ (flags << 32)
@@ -64,8 +65,8 @@ priv fn hash_style(s: Style) -> u64 {
     h ^ (h >> 31)
 }
 
-/// All styles in use, each with a number that cells refer to. Number 0 is the plain style. The table
-/// never grows: once it is full, the terminal drops the styles that no cell uses any more.
+/// All styles in use, each with a number that cells refer to. Number 0 is the plain style. The
+/// table never grows: once it is full, the terminal drops the styles that no cell uses any more.
 priv struct StyleTable {
     styles: Vec<Style>
     count: u64
@@ -73,8 +74,8 @@ priv struct StyleTable {
     slots: Vec<u32>
 }
 
-/// Slots tried before a style is entered a second time. Output is untrusted and could choose colours
-/// that all land in one place; a duplicate costs one entry, a long search would cost time.
+/// Slots tried before a style is entered a second time. Output is untrusted and could choose
+/// colours that all land in one place; a duplicate costs one entry, a long search would cost time.
 priv const MAX_TRIES: u64 = 16
 
 priv fn new_style_table(limit: u64) -> StyleTable {

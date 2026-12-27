@@ -1,7 +1,7 @@
 namespace larp.core
 
-/// One cell of the screen, packed into 8 bytes: character, width and a reference to a style. Cells are
-/// copied and filled in bulk, so they contain no pointers.
+/// One cell of the screen, packed into 8 bytes: character, width and a reference to a style. Cells
+/// are copied and filled in bulk, so they contain no pointers.
 @derive(Copy, Eq)
 pub struct Cell { priv bits: u64 }
 
@@ -31,8 +31,8 @@ priv fn with_style(cell: Cell, style: u32) -> Cell {
 /// The character. A space if nothing was printed here.
 pub fn Cell.character(c: Cell) -> u32 { (c.bits & CHARACTER_BITS).to_u32() }
 
-/// The number of the style. It only has a meaning for the terminal the cell belongs to, and only until
-/// the next output.
+/// The number of the style. It only has a meaning for the terminal the cell belongs to, and only
+/// until the next output.
 pub fn Cell.style_number(c: Cell) -> u32 { (c.bits >> 32).to_u32() }
 
 /// The first cell of a character that takes two.

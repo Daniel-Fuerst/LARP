@@ -1,4 +1,5 @@
-// The character sets: ASCII and the line drawing set of the VT100, which programs still use for frames.
+// The character sets: ASCII and the line drawing set of the VT100, which programs still use for
+// frames.
 namespace larp.core
 
 /// Whether a set draws lines after a program chose `final` for it. Unknown sets change nothing.

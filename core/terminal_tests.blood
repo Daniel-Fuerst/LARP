@@ -290,7 +290,8 @@ test "S001 text attributes" {
 }
 
 test "S001 kinds of underline" {
-    let t = run(20, 1, "\x1b[4:3ma\x1b[4:0mb\x1b[21mc\x1b[4:4md\x1b[4:5me\x1b[4:2mf\x1b[4:1mg\x1b[4:9mh")
+    let t = run(20, 1, "\x1b[4:3ma\x1b[4:0mb\x1b[21mc\x1b[4:4md")
+    t.feed("\x1b[4:5me\x1b[4:2mf\x1b[4:1mg\x1b[4:9mh")
     assert style_at(t, 0, 0).underline == .Curly
     assert style_at(t, 0, 1).underline == .None
     assert style_at(t, 0, 2).underline == .Double
@@ -381,7 +382,8 @@ test "S001 switching twice in the same direction does no harm" {
 // Resets
 
 test "S001 full reset" {
-    let t = run(5, 3, "ab\x1b[?1049h\x1b[31;1m\x1b[2;3r\x1b[?6h\x1b[?7l\x1b[?25l\x1b[4h\x1b(0\x1b[3gx\x1bc")
+    let t = run(5, 3, "ab\x1b[?1049h\x1b[31;1m\x1b[2;3r\x1b[?6h\x1b[?7l\x1b[?25l")
+    t.feed("\x1b[4h\x1b(0\x1b[3gx\x1bc")
     assert_screen(t, "\n\n", 0, 0)
     assert !t.is_on_alternate_screen() && t.is_cursor_visible()
     t.feed("qbcdef")

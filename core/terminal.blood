@@ -64,7 +64,8 @@ pub fn Terminal.new(columns: u64, rows: u64) -> Terminal {
     let home = saved_home()
     let t = Terminal {
         columns: w, rows: h, parser: new_parser(), grid: new_grid(w, h), hidden_grid: new_grid(w, h)
-        is_alternate: false, changed: Vec.filled<bool>(h, true), styles: new_style_table(style_limit)
+        is_alternate: false, changed: Vec.filled<bool>(h, true)
+        styles: new_style_table(style_limit)
         renumbered: Vec.filled<u32>(style_limit, 0), pen: Style.plain(), pen_number: .None
         blank: .None, cursor: home.cursor, saved: home, hidden_saved: home, top: 0, bottom: h
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
@@ -87,10 +88,10 @@ pub fn Terminal.is_on_alternate_screen(t: Terminal) -> bool { t.is_alternate }
 /// The text of this row goes on in the next one because it did not fit.
 pub fn Terminal.is_wrapped(t: Terminal, row: u64) -> bool { t.grid.wrapped[row] }
 
-/// The cells of this row may have changed since the last `clear_changes`. The cursor is not included:
-/// whoever draws it knows where it was.
+/// The cells of this row may have changed since the last `clear_changes`. The cursor is not
+/// included: whoever draws it knows where it was.
 pub fn Terminal.is_changed(t: Terminal, row: u64) -> bool { t.changed[row] }
-pub fn Terminal.clear_changes(mut t: Terminal) { fill_range(mut t.changed, 0, t.changed.len(), false) }
+pub fn Terminal.clear_changes(mut t: Terminal) { fill_range(mut t.changed, 0, t.rows, false) }
 
 /// Takes output of a program, in pieces of any size.
 pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
@@ -115,10 +116,11 @@ priv fn print_text(mut t: Terminal, text: [u8]) {
         for b in text { print_character(mut t, b.to_u32()) }
         return
     }
-    let style = pen_number(mut t)
     let done: u64 = 0
     while done < text.len() {
         wrap_if_due(mut t)
+        // Only now, because scrolling may enter a style and give all others new numbers.
+        let style = pen_number(mut t)
         let row = t.cursor.row
         let from = t.cursor.column
         let n = std.num.min(text.len() - done, t.columns - from)
@@ -181,7 +183,8 @@ priv fn wrap_if_due(mut t: Terminal) {
     move_down_or_scroll(mut t)
 }
 
-/// Marks the row and cuts wide characters at both ends of the range that is about to be overwritten.
+/// Marks the row and cuts wide characters at both ends of the range that is about to be
+/// overwritten.
 @inline
 priv fn prepare_cells(mut t: Terminal, row: u64, from: u64, to: u64) {
     t.changed[row] = true
@@ -276,7 +279,8 @@ priv fn drop_unused_styles(mut t: Terminal) {
     t.renumbered[0] = 0
     for old in 1..old_count {
         if t.renumbered[old] == 0 { continue }
-        // The new number is never above the old one, so this overwrites nothing that is still needed.
+        // The new number is never above the old one, so this overwrites nothing that is still
+        // needed.
         let style = t.styles.styles[old]
         t.renumbered[old] = number_of(mut t.styles, style) ?? 0
     }

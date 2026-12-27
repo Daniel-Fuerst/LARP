@@ -32,8 +32,8 @@ priv fn set_private_modes(mut t: Terminal, on: bool) {
     }
 }
 
-/// Shows the alternate or the main screen. The cursor stays where it is, but each screen has its own
-/// saved cursor.
+/// Shows the alternate or the main screen. The cursor stays where it is, but each screen has its
+/// own saved cursor.
 priv fn show_screen(mut t: Terminal, alternate: bool) {
     if t.is_alternate == alternate { return }
     t.is_alternate = alternate
@@ -42,7 +42,8 @@ priv fn show_screen(mut t: Terminal, alternate: bool) {
     mark_changed(mut t, 0, t.rows)
 }
 
-/// What programs use today: remember the cursor, start with an empty screen, and undo both at the end.
+/// What programs use today: remember the cursor, start with an empty screen, and undo both at the
+/// end.
 priv fn switch_with_cursor(mut t: Terminal, on: bool) {
     if on {
         save_cursor(mut t)

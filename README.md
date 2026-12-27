@@ -4,7 +4,9 @@ A fast terminal emulator for Linux on Wayland, written in [Blood](https://github
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** project skeleton. The program only prints its version; there is no window yet.
+**State:** the terminal core understands the output of programs
+([supported sequences](docs/sequences.md)). The program itself still only prints its version; there is no
+window yet.
 
 ## Requirements
 

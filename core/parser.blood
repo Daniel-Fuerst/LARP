@@ -1,6 +1,6 @@
-// Recognises escape sequences in a stream of bytes. It does not know what they do; that is up to the
-// handlers (ADR 0004). A state machine after the VT500 design: a table gives, for every state and byte,
-// what to do and which state follows. Its memory has a fixed size, whatever the input is.
+// Recognises escape sequences in a stream of bytes. It does not know what they do; that is up to
+// the handlers (ADR 0004). A state machine after the VT500 design: a table gives, for every state
+// and byte, what to do and which state follows. Its memory has a fixed size, whatever the input is.
 namespace larp.core
 
 /// More parameters than any real sequence has. Further ones are dropped.
@@ -193,7 +193,8 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
     } else if action == COLLECT_MARKER {
         p.marker = b
     } else if action == COLLECT_INTERMEDIATE {
-        // Some character sets have two, none of them supported. The mark keeps them apart from others.
+        // Some character sets have two, none of them supported. The mark keeps them apart from
+        // others.
         p.intermediate = if p.intermediate == 0 { b } else { 0xff }
     }
     .End
