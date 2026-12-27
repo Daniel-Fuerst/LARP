@@ -26,7 +26,7 @@ priv fn new_glyph_cache(cell_width: u64, cell_height: u64) -> GlyphCache {
     }
 }
 
-@inline
+@inline(always)
 priv fn find_glyph(c: GlyphCache, key: u32) -> Option<Glyph> {
     if key < 128 {
         let number = c.ascii[key.to_u64()]

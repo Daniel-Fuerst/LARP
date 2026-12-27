@@ -71,12 +71,14 @@ catches single slowdowns, the target many small ones that add up. It is not chec
 ## Fixed boundaries for inlining
 
 Blood decides from the size of the whole program what it inlines. So a new function anywhere, even a new
-benchmark, could make the terminal 20 % slower without touching it (found in S007). In the hot path of
-`core` nothing is left to that decision:
+benchmark, could make the terminal 20 % slower without touching it (found in S007). In the hot paths of
+`core` and `render` nothing is left to that decision:
 
 - `feed`, `print_text`, `print_character` and the handlers for sequences are `@inline(never)`: each is
   compiled once and for itself.
 - The small functions they use for every character or parameter are `@inline(always)`.
+- The same goes for drawing: `find_missing`, `draw`, `paint_cell` and `fill_blend` stay apart, what they use for
+  every cell or mixture goes into them.
 
 A new function on this path needs one of the two. `blood bench --hw` shows the number of instructions, which
 hardly varies between runs: if it changes in a benchmark that a change has nothing to do with, a boundary is

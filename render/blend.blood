@@ -17,7 +17,7 @@ priv fn new_blends() -> Blends {
 }
 
 /// The place of the mixtures for these colours, worked out if needed.
-@inline
+@inline(always)
 priv fn find_blend(mut b: Blends, text: u32, background: u32) -> u64 {
     let hash = (text.to_u64() * 31 + background.to_u64()) * 0x9e3779b1
     let i = (hash >> 20) % KEPT_BLENDS
@@ -35,6 +35,7 @@ priv fn fill_blend(mut b: Blend, text: u32, background: u32) {
 }
 
 /// `amount` of 255 parts of the text, the rest of the background.
+@inline(always)
 priv fn mix(text: u32, background: u32, amount: u32) -> u32 {
     let rest = 255 - amount
     let red = (text >> 16 & 255) * amount + (background >> 16 & 255) * rest
@@ -44,9 +45,10 @@ priv fn mix(text: u32, background: u32, amount: u32) -> u32 {
 }
 
 /// Rounds to the nearest.
+@inline(always)
 priv fn divide_by_255(n: u32) -> u32 { (n + 127) / 255 }
 
-@inline
+@inline(always)
 priv fn blend_line(mut line: [u32], mask: [u8], b: Blend) {
     let i: u64 = 0
     for pixel in mut line {

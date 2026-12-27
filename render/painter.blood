@@ -77,6 +77,7 @@ pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
 
 /// Lists the characters that `draw` needs and that have no image yet. The caller supplies each
 /// with `add_glyph`.
+@inline(never)
 pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] from { p } {
     p.missing.clear()
     // The bar may lie on top of the text, so a move of the bar changes everything.
@@ -112,6 +113,7 @@ pub fn Painter.add_glyph(mut p: Painter, glyph: Missing, mask: [u8]) {
 }
 
 /// Draws everything that changed since the last call. False if there was nothing.
+@inline(never)
 pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
     p.changed.clear()
     let cursor = shown_cursor(p, t)
@@ -155,13 +157,16 @@ priv fn draw_indicator(mut p: Painter) {
 }
 
 /// The screen and the window can differ in size for a moment while the window is resized.
+@inline(always)
 priv fn rows_shown(p: Painter, t: larp.core.Terminal) -> u64 {
     std.num.min(p.layout.rows(), t.rows())
 }
+@inline(always)
 priv fn columns_shown(p: Painter, t: larp.core.Terminal) -> u64 {
     std.num.min(p.layout.columns(), t.columns())
 }
 
+@inline(always)
 priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<larp.core.Cursor> {
     let at = t.cursor()
     // In a view that is scrolled back the cursor is further down.
@@ -173,6 +178,7 @@ priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<larp.core.Curs
 }
 
 /// The text of the row changed, or the cursor came, went or moved in it.
+@inline(always)
 priv fn is_row_due(p: Painter, t: larp.core.Terminal, row: u64) -> bool {
     if p.is_all_changed || t.is_changed(row) { return true }
     let new = shown_cursor(p, t)
@@ -192,8 +198,10 @@ priv fn add_changed_row(mut p: Painter, row: u64) {
     }
 }
 
+@inline(always)
 priv fn top_of(l: Layout, row: u64) -> u64 { l.padding + row * l.cell_height }
 
+@inline(always)
 priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
     let cell = t.cell(row, column)
     if cell.is_tail() { return }
@@ -213,6 +221,7 @@ priv fn draw_cursor(mut p: Painter, t: larp.core.Terminal, at: larp.core.Cursor)
     paint_cell(mut p, t.cell(at.row, column), at.row, column, text, background)
 }
 
+@inline(never)
 priv fn paint_cell(
     mut p: Painter, cell: larp.core.Cell, row: u64, column: u64, text: u32, background: u32
 ) {

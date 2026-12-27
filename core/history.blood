@@ -3,6 +3,7 @@
 namespace larp.core
 
 /// How many rows the view is above its usual place. Zero while it shows the screen.
+@inline(always)
 pub fn Terminal.scrolled(t: Terminal) -> u64 { t.scrolled }
 
 /// How many rows there are to look at above the screen.

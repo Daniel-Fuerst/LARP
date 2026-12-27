@@ -95,18 +95,24 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
     t
 }
 
+@inline(always)
 pub fn Terminal.columns(t: Terminal) -> u64 { t.columns }
+@inline(always)
 pub fn Terminal.rows(t: Terminal) -> u64 { t.rows }
 
 /// A cell of the view: of the screen, unless the view is scrolled back.
+@inline(always)
 pub fn Terminal.cell(t: Terminal, row: u64, column: u64) -> Cell {
     t.grid.cells[view_start(t, row) + column]
 }
 
+@inline(always)
 pub fn Terminal.style_of(t: Terminal, cell: Cell) -> Style {
     t.styles.styles[cell.style_number().to_u64()]
 }
+@inline(always)
 pub fn Terminal.cursor(t: Terminal) -> Cursor { t.cursor }
+@inline(always)
 pub fn Terminal.is_cursor_visible(t: Terminal) -> bool { t.shows_cursor }
 pub fn Terminal.is_on_alternate_screen(t: Terminal) -> bool { t.is_alternate }
 
@@ -117,6 +123,7 @@ pub fn Terminal.is_wrapped(t: Terminal, row: u64) -> bool {
 
 /// Cells of this row of the view may have changed since the last `clear_changes`. The cursor is not
 /// included: whoever draws it knows where it was.
+@inline(always)
 pub fn Terminal.is_changed(t: Terminal, row: u64) -> bool {
     t.is_view_changed || (row >= t.scrolled && t.changed[row - t.scrolled])
 }
