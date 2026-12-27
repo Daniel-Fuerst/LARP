@@ -30,6 +30,10 @@ blocks. What the program does not take at once stays in a buffer of at most 1 MB
 watches for room only while something is left. A turn reads at most one portion of output, so a key never
 waits longer than that.
 
+`change_size` (Ctrl with plus, minus, 0) and a new font in the settings both end in `reopen_font` and
+`adapt_to_window`. The size of the window is only chosen by LARP when it opens and when the scale of the
+display changes, so larger text means fewer columns and never a larger window.
+
 ## The terminal in `core`
 
 `Terminal` turns the output of a program into a screen. `Terminal.with_history(columns, rows, limit)` creates it,
@@ -53,7 +57,7 @@ waits longer than that.
 | `history.blood` | The view into the history, and emptying it |
 | `selection.blood`, `clicks.blood` | Selecting text, what belongs to a word or line, and removing the selection when its text changes |
 | `paste.blood` | Cleans and marks pasted text, and words the question |
-| `shortcuts.blood` | Keys that LARP acts on itself |
+| `shortcuts.blood`, `zoom.blood` | Keys that LARP acts on itself; the next text size |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
 | `keys.blood` | What a program receives for a key |
 | `mouse.blood` | What a program receives for the mouse and the focus |

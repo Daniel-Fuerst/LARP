@@ -67,6 +67,29 @@ priv fn time_full_frames(c: larp.platform.Compositor, count: u64) -> (Vec<u64>, 
     (times, cells)
 }
 
+/// Steps to larger and smaller text, each up to the finished frame, with a full screen of text and
+/// 10,000 rows above it that have to be wrapped anew.
+priv fn time_zoom(c: larp.platform.Compositor, count: u64) -> Vec<u64>
+    needs { larp.platform.Desktop } fails { larp.app.Problem } {
+    let s = open_on(c, ["sleep", "60"], larp.core.default_settings())?
+    let times: Vec<u64> = []
+    run_for(mut s, 300)
+    for i in 0..10100u64 {
+        s.terminal.feed(std.bytes.of_str("Line $i of a long output, like that of a compiler.\r\n"))
+    }
+    for i in 0..count {
+        run_for(mut s, 20)
+        while !larp.app.can_show(s) { let _ = larp.app.take_turn(mut s, 10) }
+        let before = std.perf.now_ns()
+        // Four steps up, then four down, so that no size is measured only once.
+        larp.app.change_size(mut s, if i / 4 % 2 == 0 { .Larger } else { .Smaller })
+        larp.app.show_frame(mut s)
+        times.push(std.perf.now_ns() - before)
+    }
+    larp.app.close_session(move s)
+    times
+}
+
 priv fn full_screen(columns: u64, rows: u64, round: u64) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_str("\u{1b}[H")

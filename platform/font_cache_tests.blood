@@ -9,6 +9,9 @@ test "S003 the font file is remembered until something changes" {
         assert remember_file("/cache/larp/font", "key 1", file)
         assert remembered_file("/cache/larp/font", "key 1") == Option.Some(file)
         assert remembered_file("/cache/larp/font", "key 2").is_none()
+        let other = FontFile { path: "/fonts/a.ttf", index: 0, substitute: "Another Mono" }
+        assert remember_file("/cache/larp/font", "key 3", other)
+        assert remembered_file("/cache/larp/font", "key 3") == Option.Some(other)
         std.sys.Fs.remove_tree("/fonts")?
         assert remembered_file("/cache/larp/font", "key 1").is_none()
     }
@@ -17,7 +20,7 @@ test "S003 the font file is remembered until something changes" {
 test "S003 a damaged font cache is ignored" {
     provide { std.sys.MemFs } {
         let number = "99999999999999999999999"
-        for text in ["", "key", "key\n1\nx\n/f\n", "key\n1\n$number\n/f\n", "a\n\n\n\n"] {
+        for text in ["", "key", "key\n1\nx\n/f\n", "key\n1\n$number\n/f\n", "a\n\n\n\n", "key\n1\n0\n/f\n"] {
             std.sys.write_text("/cache", text)?
             assert remembered_file("/cache", "key").is_none()
         }

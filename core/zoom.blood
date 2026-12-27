@@ -1,0 +1,26 @@
+// Larger and smaller text with a key press.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum Zoom {
+    Larger
+    Smaller
+    /// Back to the size of the settings.
+    Usual
+}
+
+/// Sizes in points that keys reach. Smaller text cannot be read, and of larger text only a few words
+/// fit on a display. A size in the settings may lie outside.
+pub const SMALLEST_ZOOM: f64 = 4.0
+pub const LARGEST_ZOOM: f64 = 72.0
+
+/// The next size: the next whole number of points, so that a few presses always lead back to the same
+/// sizes. `usual` is the size of the settings.
+pub fn next_size(size: f64, usual: f64, zoom: Zoom) -> f64 {
+    match zoom {
+        .Usual => usual
+        // Never in the wrong direction, even from a size beyond the limits.
+        .Larger => std.num.max(std.num.min(size.floor() + 1.0, LARGEST_ZOOM), size)
+        .Smaller => std.num.min(std.num.max(size.ceil() - 1.0, SMALLEST_ZOOM), size)
+    }
+}

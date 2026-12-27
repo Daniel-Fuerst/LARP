@@ -15,6 +15,8 @@ pub linear struct Session {
     priv font_search: larp.platform.FontSearch
     /// Characters were left for the next frame, because this one took too long.
     priv has_glyphs_left: bool
+    /// In points: that of the settings, or what the user chose with keys.
+    priv font_size: f64
     /// The scale the font was opened for.
     priv scale: u64
     priv configuration: Configuration
@@ -98,7 +100,7 @@ pub fn open_session(
         larp.platform.WindowError { message } => fail Problem { message }
     }
     errdefer larp.platform.Waiter.close(move waiter)
-    let font_file = try { larp.platform.font_file(settings.font_family)? } catch {
+    let font_file = try { choose_font(mut configuration)? } catch {
         larp.platform.FontError { message } => fail Problem { message }
     }
     // The compositor decides about scale and size, so nothing can be laid out before it answers.
@@ -111,7 +113,8 @@ pub fn open_session(
             font_file, settings.font_family, font_pixels(settings.font_size, scale)
         )?
     } catch { larp.platform.FontError { message } => fail Problem { message } }
-    let layout = lay_out(mut window, font.cell(), settings, theme)
+    set_natural_size(mut window, font.cell(), settings, theme)
+    let layout = lay_out(window, font.cell(), theme)
     let terminal = larp.core.Terminal.with_history(
         layout.columns(), layout.rows(), settings.history
     )
@@ -125,7 +128,7 @@ pub fn open_session(
     let _ = waiter.add_font_search(font_search)
     watch_configuration(files, folder, settings.theme)
     let s = Session {
-        shell, window, waiter, font, font_file, scale, configuration, terminal, painter
+        shell, window, waiter, font, font_file, font_size: settings.font_size, scale, configuration, terminal, painter
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
         is_typing: false, clicks: larp.core.no_clicks(), drag: .None, question: .None
@@ -183,14 +186,21 @@ priv fn font_pixels(points: f64, scale: u64) -> f64 {
     points * 96.0 / 72.0 * scale.to_f64() / larp.platform.SCALE_ONE.to_f64()
 }
 
-priv fn lay_out(
+/// Asks for a window that the columns and rows of the settings fit into exactly.
+priv fn set_natural_size(
     mut window: larp.platform.Window, cell: larp.platform.CellSize
     settings: larp.core.Settings, theme: larp.core.Theme
-) -> larp.render.Layout {
+) {
     let margin = theme.padding * window.scale() / larp.platform.SCALE_ONE
     window.set_natural_size(
         settings.columns * cell.width + margin * 2, settings.rows * cell.height + margin * 2
     )
+}
+
+priv fn lay_out(
+    window: larp.platform.Window, cell: larp.platform.CellSize, theme: larp.core.Theme
+) -> larp.render.Layout {
+    let margin = theme.padding * window.scale() / larp.platform.SCALE_ONE
     let (width, height) = window.size()
     larp.render.Layout {
         width, height, cell_width: cell.width, cell_height: cell.height, padding: margin
@@ -304,18 +314,15 @@ priv fn read_output(mut s: Session) -> bool needs { larp.platform.Desktop } {
 priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
     if s.window.scale() != s.scale {
         s.scale = s.window.scale()
-        let pixels = font_pixels(s.configuration.settings.font_size, s.scale)
-        let opened = try larp.platform.open_font(
-            s.font_file, s.configuration.settings.font_family, pixels
-        )
-        if move opened is .Ok(font) {
-            let old = std.mem.replace(mut s.font, move font)
-            old.close()
+        let is_open = reopen_font(mut s)
+        // The cells of another scale are rounded differently. Text that the user zoomed has no
+        // natural size of the window any more.
+        if is_open && s.font_size == s.configuration.settings.font_size {
+            let c = s.configuration.clone()
+            set_natural_size(mut s.window, s.font.cell(), c.settings, c.theme)
         }
     }
-    let layout = lay_out(
-        mut s.window, s.font.cell(), s.configuration.settings, s.configuration.theme
-    )
+    let layout = lay_out(s.window, s.font.cell(), s.configuration.theme)
     if layout == s.painter.layout() { return }
     s.painter.set_layout(layout)
     s.terminal.resize(layout.columns(), layout.rows())

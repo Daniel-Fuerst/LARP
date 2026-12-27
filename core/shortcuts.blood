@@ -6,6 +6,8 @@ pub enum Action {
     /// Look at rows further up or down, by screens.
     PageUp, PageDown
     Copy, Paste
+    /// Change the size of the text.
+    Zoom { zoom: Zoom }
 }
 
 /// The action for a key, if it has one at the moment.
@@ -16,10 +18,15 @@ pub fn Terminal.action_for(t: Terminal, press: KeyPress) -> Option<Action> {
         // The alternate screen has no history, so its program gets the key.
         .PageUp => if only_shift && !t.is_alternate { .Some(.PageUp) } else { .None }
         .PageDown => if only_shift && !t.is_alternate { .Some(.PageDown) } else { .None }
-        // Without Shift both belong to the program.
-        .Character if m.ctrl && m.shift && !m.alt => match press.character {
-            'C' | 'c' => .Some(.Copy)
-            'V' | 'v' => .Some(.Paste)
+        .Character if m.ctrl && !m.alt => match press.character {
+            // Without Shift both belong to the program.
+            'C' | 'c' => if m.shift { .Some(.Copy) } else { .None }
+            'V' | 'v' => if m.shift { .Some(.Paste) } else { .None }
+            // Which of these need Shift depends on the keyboard. On many, plus is Shift with the
+            // key for =, and nobody wants to press three keys.
+            '+' | '=' => .Some(.Zoom { zoom: .Larger })
+            '-' => .Some(.Zoom { zoom: .Smaller })
+            '0' => .Some(.Zoom { zoom: .Usual })
             _ => .None
         }
         _ => .None

@@ -7,7 +7,7 @@ LARP works without any file. To change something, create `$XDG_CONFIG_HOME/larp/
 |---|---|---|
 | `theme` | `larp-dark`, `larp-light`, or the name of your own theme | `"larp-dark"` |
 | `shell` | the program for a new window | the shell of your user account |
-| `font.family` | any name fontconfig understands | `"monospace"` |
+| `font.family` | any name fontconfig understands; if no such font is installed, a message says which one is used instead | `"monospace"` |
 | `font.size` | in points, from 4 to 200 | `11` |
 | `cursor.shape` | `"block"`, `"beam"`, `"underline"` or `"hollow"`; programs can choose another for themselves | `"block"` |
 | `cursor.unfocused` | the shape while another window has the focus | `"hollow"` |
@@ -33,8 +33,8 @@ lines = 50000
 
 ## Changes and mistakes
 
-- LARP notices when you save. The theme, the cursor, the pointer, pasting and the clipboard apply to open
-  windows at once; the other settings apply to new windows.
+- LARP notices when you save. The theme, the font and its size, the cursor, the pointer, pasting and the clipboard apply
+  to open windows at once; the other settings apply to new windows.
 - If the folder `larp` did not exist when a window was opened, that window does not notice it.
 - A wrong value leaves the default, an unknown name is ignored, and a file that is not valid TOML is not used at
   all. LARP says in the window and on standard error which file and line is wrong. The next key press hides the

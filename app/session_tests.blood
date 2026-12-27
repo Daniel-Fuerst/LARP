@@ -507,3 +507,80 @@ test "S014 thousands of new characters never hold up a turn and all appear" {
         assert longest < 40000000
     }
 }
+
+// Those of the number pad, because they are the same with every layout.
+priv const KEY_MINUS: u32 = 74
+priv const KEY_PLUS: u32 = 78
+priv const KEY_ZERO: u32 = 11
+
+test "S015 keys change the size of the text but not of the window" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // The program prints its size after every change.
+        let script = "trap 'stty size' WINCH; while :; do sleep 0.05; done"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 200).is_none()
+        let usual = s.painter.layout()
+        let layouts: Vec<larp.render.Layout> = []
+        for (key, count) in [(KEY_PLUS, 3u64), (KEY_ZERO, 1), (KEY_MINUS, 2), (KEY_MINUS, 30)] {
+            if hands is .Some(h) {
+                h.key(KEY_LEFT_CTRL, true)
+                for _ in 0..count { h.tap(key) }
+                h.key(KEY_LEFT_CTRL, false)
+            }
+            assert run_for(mut s, 300).is_none()
+            layouts.push(s.painter.layout())
+        }
+        let size = s.font_size
+        let told = "${s.terminal.rows()} ${s.terminal.columns()}"
+        let rows = [row_text(s.terminal, row) for row in 0..s.terminal.rows()]
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        for l in layouts { assert l.width == usual.width && l.height == usual.height }
+        assert layouts[0].cell_width > usual.cell_width && layouts[0].columns() < usual.columns()
+        assert layouts[1] == usual
+        assert layouts[2].cell_height < usual.cell_height && layouts[2].rows() > usual.rows()
+        assert size == larp.core.SMALLEST_ZOOM
+        assert rows.contains(told)
+    }
+}
+
+test "S015 the font of the settings applies at once, and a missing one is named" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let folder = new_config_folder("", "")?
+        let settings = "$folder/larp.toml"
+        let c = larp.platform.start_compositor()?
+        let patch = std.sys.EnvPatch.new()
+            .set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+        provide { std.sys.Env.Overlay(move patch) } {
+            let s = open_session(
+                ["sleep", "20"], read_configuration(folder, default_configuration()), folder
+            )?
+            assert run_for(mut s, 200).is_none()
+            let usual = s.painter.layout()
+            let _ = save(settings, "[font]\nsize = 22\n", true)
+            assert run_for(mut s, 300).is_none()
+            let large = s.painter.layout()
+            let _ = save(settings, "[font]\nfamily = \"No Such Font\"\nsize = 11\n", true)
+            assert run_for(mut s, 400).is_none()
+            let mistakes = s.configuration.mistakes.clone()
+            let frames = s.frames
+            // Saved again without a change: the message is no news.
+            let _ = save(settings, "[font]\nfamily = \"No Such Font\"\nsize = 11\n", true)
+            assert run_for(mut s, 300).is_none()
+            let more = s.frames - frames
+            let _ = save(settings, "", true)
+            assert run_for(mut s, 300).is_none()
+            let last = s.painter.layout()
+            let rest = s.configuration.mistakes.len()
+            close_session(move s)
+            larp.platform.stop_compositor(move c)?
+            std.sys.Fs.remove_tree(folder)?
+            assert large.width == usual.width && large.height == usual.height
+            assert large.cell_height > usual.cell_height * 3 / 2
+            assert mistakes.len() == 1 && mistakes[0].starts_with("There is no font \"No Such Font\"")
+            assert more == 0 && last == usual && rest == 0
+        }
+    }
+}

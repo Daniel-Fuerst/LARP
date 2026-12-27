@@ -101,3 +101,18 @@ priv fn draw_letter(mut f: Font, c: u32, style: larp.core.FontStyle, mut mask: V
     assert drawn == .Covered
     for i in 0..mask.len() { mask[i] = image.mask[i] }
 }
+
+test "S015 a font that is not installed is replaced and named" {
+    provide { System, FontLibrary, std.Unsafe } {
+        let usual = find_font("monospace")?
+        assert usual.substitute == ""
+        let other = find_font("No Such Font 4711")?
+        assert other.substitute != "" && other.path != ""
+        // The substitute itself exists, whatever way it is written.
+        let same = find_font(other.substitute)?
+        assert same.substitute == ""
+        assert find_font(other.substitute.lower().replace(" ", ""))?.substitute == ""
+        // The second choice counts, too.
+        assert find_font("No Such Font 4711,${other.substitute}")?.substitute == ""
+    }
+}

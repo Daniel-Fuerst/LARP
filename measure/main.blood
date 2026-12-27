@@ -64,6 +64,8 @@ priv fn report(binary: str) -> u8
     let frame = Budget { goal: 0, limit: 6 * MILLISECOND }
     lines.push(frame.line("full frame of $cells cells, median", percentile(frames, 50)))
     lines.push(frame.line("full frame of $cells cells, 99 of 100", percentile(frames, 99)))
+    let zoom = time_zoom(c, 40)?
+    lines.push(NO_BUDGET.line("text one size larger or smaller, median", percentile(zoom, 50)))
     let program_start = measure_program_start()?
     lines.push(NO_BUDGET.line("new terminal with a running program", program_start))
     exercise.rest()

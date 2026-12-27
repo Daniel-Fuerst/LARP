@@ -1,0 +1,46 @@
+// The font of the open window: which file, and how large.
+namespace larp.app
+
+/// The file for the font of the settings. If that font is not installed, the message about it joins
+/// the mistakes in the files, because that is where it has to be corrected.
+priv fn choose_font(mut c: Configuration) -> larp.platform.FontFile
+    needs { larp.platform.Desktop } fails { larp.platform.FontError } {
+    let wanted = c.settings.font_family
+    let file = larp.platform.font_file(wanted)?
+    if !file.substitute.is_empty() {
+        let name = larp.core.shortened(wanted)
+        let used = larp.core.shortened(file.substitute)
+        c.mistakes.push("There is no font \"$name\". LARP uses \"$used\" instead")
+    }
+    file
+}
+
+/// Opens the font of the session anew, after its file, its size or the scale changed. False if that
+/// fails; the last one stays then.
+priv fn reopen_font(mut s: Session) -> bool needs { larp.platform.Desktop } {
+    let opened = try larp.platform.open_font(
+        s.font_file, s.configuration.settings.font_family, font_pixels(s.font_size, s.scale)
+    )
+    match move opened {
+        .Ok(font) => {
+            let old = std.mem.replace(mut s.font, move font)
+            old.close()
+            true
+        }
+        .Err(_) => false
+    }
+}
+
+/// A key asks for larger or smaller text. The window keeps its size, so the program gets fewer or
+/// more columns and rows. Open to `measure`.
+pub fn change_size(mut s: Session, zoom: larp.core.Zoom) needs { larp.platform.Desktop } {
+    let usual = s.configuration.settings.font_size
+    let old = s.font_size
+    s.font_size = larp.core.next_size(old, usual, zoom)
+    if s.font_size == old { return }
+    if !reopen_font(mut s) {
+        s.font_size = old
+        return
+    }
+    adapt_to_window(mut s)
+}

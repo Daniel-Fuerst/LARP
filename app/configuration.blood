@@ -125,12 +125,29 @@ priv fn reload_if_due(mut s: Session) needs { larp.platform.Desktop } {
     s.reload_at = .None
     let new = read_configuration(s.folder, s.configuration)
     watch_configuration(s.files, s.folder, new.settings.theme)
+    let font_file = try { choose_font(mut new)? } catch {
+        larp.platform.FontError { message } => {
+            new.mistakes.push(message)
+            s.font_file.clone()
+        }
+    }
     let is_same = new.settings_text == s.configuration.settings_text
         && new.theme_text == s.configuration.theme_text
         && new.mistakes == s.configuration.mistakes
         && new.settings.theme == s.configuration.settings.theme
     if is_same { return }
+    let old = s.configuration.settings.clone()
     s.configuration = new
+    let has_new_size = s.configuration.settings.font_size != old.font_size
+    // A size chosen with keys stays until the settings name another one.
+    if has_new_size { s.font_size = s.configuration.settings.font_size }
+    let has_new_name = s.configuration.settings.font_family != old.font_family
+    if has_new_size || has_new_name || font_file != s.font_file {
+        s.font_file = font_file
+        if !reopen_font(mut s) {
+            s.configuration.mistakes.push("The font ${s.font_file.path} cannot be used")
+        }
+    }
     s.terminal.use_theme(s.configuration.theme)
     s.terminal.allow_clipboard(s.configuration.settings.allows_clipboard)
     s.painter.use_theme(s.configuration.theme.clone())

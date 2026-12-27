@@ -1,0 +1,40 @@
+namespace larp.core
+
+test "S015 sizes change by whole points and return to the usual one" {
+    assert next_size(11.0, 11.0, .Larger) == 12.0 && next_size(11.0, 11.0, .Smaller) == 10.0
+    assert next_size(10.5, 10.5, .Larger) == 11.0 && next_size(10.5, 10.5, .Smaller) == 10.0
+    assert next_size(23.0, 10.5, .Usual) == 10.5
+}
+
+test "S015 sizes stop at both ends" {
+    let size: f64 = 11.0
+    for _ in 0..200 { size = next_size(size, 11.0, .Larger) }
+    assert size == LARGEST_ZOOM
+    for _ in 0..200 { size = next_size(size, 11.0, .Smaller) }
+    assert size == SMALLEST_ZOOM
+    // The settings allow more. The keys do not jump from there.
+    assert next_size(150.0, 150.0, .Larger) == 150.0 && next_size(150.0, 150.0, .Smaller) == 149.0
+}
+
+priv fn zoom_for(character: u32, modifiers: Modifiers) -> Option<Action> {
+    Terminal.new(10, 2).action_for(KeyPress { key: .Character, character, modifiers })
+}
+
+test "S015 Ctrl with plus, minus and 0 changes the size" {
+    let ctrl = Modifiers { ctrl: true }
+    let both = Modifiers { ctrl: true, shift: true }
+    let larger = Option.Some(Action.Zoom { zoom: .Larger })
+    assert zoom_for('+', ctrl) == larger
+    // Where plus needs Shift, the key also works without it.
+    assert zoom_for('+', both) == larger && zoom_for('=', ctrl) == larger
+    assert zoom_for('-', ctrl) == Option.Some(Action.Zoom { zoom: .Smaller })
+    assert zoom_for('0', ctrl) == Option.Some(Action.Zoom { zoom: .Usual })
+    // Shift types digits on French keyboards.
+    assert zoom_for('0', both) == Option.Some(Action.Zoom { zoom: .Usual })
+    for m in [Modifiers {}, Modifiers { ctrl: true, alt: true }] {
+        let characters: [u32; 4] = ['+', '=', '-', '0']
+        for c in characters { assert zoom_for(c, m).is_none() }
+    }
+    // Undo in some editors.
+    assert zoom_for('_', both).is_none()
+}

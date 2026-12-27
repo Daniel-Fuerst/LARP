@@ -23,6 +23,7 @@ priv fn run_action(mut s: Session, action: larp.core.Action) needs { larp.platfo
     match action {
         .PageUp => { let _ = s.terminal.scroll_view(page) }
         .PageDown => { let _ = s.terminal.scroll_view(-page) }
+        .Zoom { zoom } => change_size(mut s, zoom)
         .Copy => copy_selection(mut s)
         .Paste => { let _ = s.window.request_text(.Copied) }
     }

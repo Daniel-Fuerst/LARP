@@ -10,5 +10,7 @@ What LARP does itself. All other keys go to the program, see [sequences.md](sequ
 | Double click, triple click | select a word or a line, and go on by words or lines while dragging |
 | Ctrl+Shift+C | copy the selected text |
 | Ctrl+Shift+V | paste |
+| Ctrl with + or =, Ctrl with - | larger or smaller text, by one point, from 4 to 72. The window keeps its size |
+| Ctrl+0 | the text size of the settings again |
 | Middle button | paste what was selected last, here or in another program |
 | Enter, Escape | answer the question before several lines are pasted: yes, no |

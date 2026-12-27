@@ -52,6 +52,7 @@ pub linear struct Window {
     /// Size the compositor asked for, zero if it leaves the choice to us.
     priv asked_width: u64
     priv asked_height: u64
+    /// Our choice then, in logical pixels, so that it stays the same with another scale.
     priv natural_width: u64
     priv natural_height: u64
     priv scale: u64
@@ -159,20 +160,16 @@ pub fn Window.set_title(w: Window, title: str) needs { Wayland } {
     }
 }
 
-/// The size to use while the compositor leaves the choice to LARP.
+/// The size to use while the compositor leaves the choice to LARP, in pixels of the display.
 pub fn Window.set_natural_size(mut w: Window, width: u64, height: u64) {
-    w.natural_width = width
-    w.natural_height = height
+    let half = w.scale / 2
+    w.natural_width = (width * SCALE_ONE + half) / w.scale
+    w.natural_height = (height * SCALE_ONE + half) / w.scale
 }
 
 priv fn logical_size(w: Window) -> (u64, u64) {
-    let half = w.scale / 2
-    let width = if w.asked_width > 0 { w.asked_width } else {
-        (w.natural_width * SCALE_ONE + half) / w.scale
-    }
-    let height = if w.asked_height > 0 { w.asked_height } else {
-        (w.natural_height * SCALE_ONE + half) / w.scale
-    }
+    let width = if w.asked_width > 0 { w.asked_width } else { w.natural_width }
+    let height = if w.asked_height > 0 { w.asked_height } else { w.natural_height }
     (std.num.max(width, 1), std.num.max(height, 1))
 }
 

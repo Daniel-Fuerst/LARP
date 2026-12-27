@@ -6,7 +6,12 @@ pub struct FontError { pub message: str }
 
 /// A font file and the number of the font in it.
 @derive(Eq, Show)
-pub struct FontFile { pub path: str, pub index: u64 }
+pub struct FontFile {
+    pub path: str
+    pub index: u64
+    /// The name of the font, if it is another one than was asked for because that is not installed.
+    pub substitute: str = ""
+}
 
 /// How much room a character of the font needs, in pixels.
 @derive(Copy, Eq, Show)
@@ -38,10 +43,13 @@ pub fn find_font(family: str) -> FontFile
     let address = CAddress { value: 0 }
     let index = CNumber { value: 0 }
     let path: str = ""
+    let substitute: str = ""
     provide { std.mem.Arena } {
         let name = std.ffi.CStr.from_str(family) ?? c"monospace"
         let pattern = FontLibrary.FcNameParse(name)
         if pattern == 0 { fail FontError { message: "the font name \"$family\" is not valid" } }
+        // Before fontconfig adds the names it falls back to.
+        let wanted = names_in(pattern)
         let _ = FontLibrary.FcConfigSubstitute(0, pattern, FC_MATCH_PATTERN)
         FontLibrary.FcDefaultSubstitute(pattern)
         let found = FontLibrary.FcFontMatch(0, pattern, mut result)
@@ -50,13 +58,46 @@ pub fn find_font(family: str) -> FontFile
             if FontLibrary.FcPatternGetString(found, c"file", 0, mut address) == 0 {
                 path = text_at(address.value)
             }
+            let names = names_in(found)
+            if !are_met(wanted, names) && !names.is_empty() { substitute = names[0].clone() }
             let _ = FontLibrary.FcPatternGetInteger(found, c"index", 0, mut index)
             FontLibrary.FcPatternDestroy(found)
         }
     }
     if path.is_empty() { fail FontError { message: "no font found for \"$family\"" } }
-    FontFile { path, index: std.num.max(index.value, 0).to_u64() }
+    FontFile { path, index: std.num.max(index.value, 0).to_u64(), substitute }
 }
+
+/// The names of a font, or those that somebody wants. Fonts may have several, one per language.
+priv fn names_in(pattern: u64) -> Vec<str> needs { Native, FontLibrary } {
+    let names: Vec<str> = []
+    let address = CAddress { value: 0 }
+    for i in 0..32i32 {
+        if FontLibrary.FcPatternGetString(pattern, c"family", i, mut address) != 0 { break }
+        names.push(text_at(address.value))
+    }
+    names
+}
+
+/// Names that stand for a kind of font. Whatever fontconfig chooses for them is right.
+priv const KINDS_OF_FONT: [str; 8] = [
+    "monospace", "mono", "sans", "sansserif", "serif", "systemui", "uimonospace", "emoji"
+]
+
+/// One of the wanted names is that of the font, or stands for a kind of font.
+priv fn are_met(wanted: Vec<str>, names: Vec<str>) -> bool {
+    if wanted.is_empty() { return true }
+    let plain_names: Vec<str> = [plain_name(name) for name in names]
+    for name in wanted {
+        let plain = plain_name(name)
+        if plain_names.contains(plain) { return true }
+        for kind in KINDS_OF_FONT { if kind == plain { return true } }
+    }
+    false
+}
+
+/// fontconfig does not care about capital letters and spaces either.
+priv fn plain_name(name: str) -> str { name.lower().replace(" ", "").replace("-", "") }
 
 /// Opens a font file. `size` is the height of the font in pixels, which may be a fraction. `family`
 /// is where its bold and italic forms are looked for.
