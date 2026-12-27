@@ -134,3 +134,16 @@ test "S004 Ctrl+C reaches a program that prints without pause" {
         larp.platform.stop_compositor(move c)?
     }
 }
+
+test "S018 a program on the terminal reads the answer to its question" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // The answer has no line break, so the program reads its 6 bytes without waiting for one.
+        let ask = "stty raw -echo; printf '\\033[6n'; answer=$$(head -c 6 | tail -c 4); echo got $$answer; sleep 5"
+        let s = open_test_session(c, ["sh", "-c", ask])?
+        assert run_for(mut s, 400).is_none()
+        assert row_text(s.terminal, 0) == "got 1;1R"
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}

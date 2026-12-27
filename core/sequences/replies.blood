@@ -1,0 +1,33 @@
+// Answers to questions of a program. A reply looks like typed input to the program, so it must never
+// contain anything the program chose: only fixed text and numbers that LARP worked out.
+namespace larp.core
+
+/// Room for the replies to one portion of output. A program that asks more without reading the
+/// answers loses the rest.
+priv const MAX_REPLIES: u64 = 4096
+/// The longest reply is a cursor position with two numbers of four digits.
+priv const LONGEST_REPLY: u64 = 16
+
+priv fn has_room_for_reply(t: Terminal) -> bool { t.replies.len() + LONGEST_REPLY <= MAX_REPLIES }
+
+/// A VT220 with colours, as xterm says it.
+priv fn reply_kind(mut t: Terminal) {
+    if parameter_or(t.parser, 0, 0) != 0 || !has_room_for_reply(t) { return }
+    t.replies.push_str("\u{1b}[?62;22c")
+}
+
+priv fn reply_status(mut t: Terminal) {
+    if !has_room_for_reply(t) { return }
+    match parameter_or(t.parser, 0, 0) {
+        5 => t.replies.push_str("\u{1b}[0n")
+        6 => {
+            let first = if t.origin { std.num.min(t.top, t.cursor.row) } else { 0 }
+            t.replies.push_str("\u{1b}[")
+            t.replies.push_u64(t.cursor.row - first + 1)
+            t.replies.push_byte(';')
+            t.replies.push_u64(t.cursor.column + 1)
+            t.replies.push_byte('R')
+        }
+        _ => {}
+    }
+}

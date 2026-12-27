@@ -51,6 +51,8 @@ pub struct Terminal {
     priv shows_cursor: bool
     /// Cursor keys start with `ESC O` instead of `ESC [`.
     priv sends_cursor_keys: bool
+    /// Answers that the program has not received yet.
+    priv replies: std.bytes.Bytes
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -72,7 +74,7 @@ pub fn Terminal.new(columns: u64, rows: u64) -> Terminal {
         blank: .None, cursor: home.cursor, saved: home, hidden_saved: home, top: 0, bottom: h
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
-        sends_cursor_keys: false
+        sends_cursor_keys: false, replies: std.bytes.Bytes.with_capacity(MAX_REPLIES)
     }
     set_default_tab_stops(mut t)
     t
@@ -95,6 +97,10 @@ pub fn Terminal.is_wrapped(t: Terminal, row: u64) -> bool { t.grid.wrapped[row] 
 /// included: whoever draws it knows where it was.
 pub fn Terminal.is_changed(t: Terminal, row: u64) -> bool { t.changed[row] }
 pub fn Terminal.clear_changes(mut t: Terminal) { fill_range(mut t.changed, 0, t.rows, false) }
+
+/// What the program has to receive because it asked. After sending it, `clear_replies` starts over.
+pub fn Terminal.replies(t: Terminal) -> [u8] { t.replies.view_of() }
+pub fn Terminal.clear_replies(mut t: Terminal) { t.replies.clear() }
 
 /// Takes output of a program, in pieces of any size.
 pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {

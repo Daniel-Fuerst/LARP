@@ -28,7 +28,7 @@ priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
 /// A complete control sequence. Small numbers, because those hit the interesting places on a small
 /// screen.
 priv fn push_random_sequence(mut out: std.bytes.Bytes, mut rng: std.rand.Rng) {
-    let finals = "@ABCDEFGHIJKLMPSTXZ`abdefgmrsuhl"
+    let finals = "@ABCDEFGHIJKLMPSTXZ`abcdefgmnrsuhl"
     out.push_str("\x1b[")
     for i in 0..rng.below(3) {
         if i > 0 { out.push_byte(';') }
@@ -42,6 +42,7 @@ priv fn check_state(t: Terminal) needs { std.test.Asserts } {
     assert t.cursor.row < t.rows && t.cursor.column < t.columns
     assert t.top < t.bottom && t.bottom <= t.rows
     assert t.styles.count <= t.styles.styles.len()
+    assert t.replies.len() <= MAX_REPLIES
     check_grid(t.grid, t.styles.count)
     check_grid(t.hidden_grid, t.styles.count)
 }
@@ -209,4 +210,38 @@ test "S001 ordinary output does not allocate" {
     let before = std.perf.heap_allocs()
     t.feed(input.view_of())
     assert std.perf.heap_allocs() == before
+}
+
+/// Only the three known replies, with nothing before, between or after them.
+priv fn are_known_replies(replies: [u8]) -> bool {
+    let at: u64 = 0
+    while at < replies.len() {
+        if at + 3 > replies.len() || replies[at] != 0x1b || replies[at + 1] != '[' { return false }
+        let start = at + 2
+        at = start
+        while at < replies.len() && (replies[at] < 0x40 || replies[at] > 0x7e) { at = at + 1 }
+        if at == replies.len() { return false }
+        let numbers = std.bytes.Bytes.from_vec(replies[start..at].to_vec()).to_str() ?? "?"
+        let is_known = match replies[at] {
+            'n' => numbers == "0"
+            'c' => numbers == "?62;22"
+            'R' => replies[start..at].to_vec().all(|b| b == ';' || std.text.is_ascii_digit(b))
+            _ => false
+        }
+        if !is_known { return false }
+        at = at + 1
+    }
+    true
+}
+
+test "S018 no output makes the terminal repeat text of a program" {
+    let rng = std.rand.seeded(18)
+    for _ in 0..50 {
+        let t = Terminal.new(12, 6)
+        t.feed(random_output(mut rng, 400).view_of())
+        assert are_known_replies(t.replies())
+    }
+    let t = Terminal.new(12, 6)
+    t.feed(std.bytes.of_str("\x1b]0;rm -rf\x07\x1b[21t\x1b]11;?\x07\x1bP$$q\x1b\\\x05\x1b[6n"))
+    assert are_known_replies(t.replies())
 }

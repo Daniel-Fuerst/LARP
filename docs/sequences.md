@@ -84,6 +84,17 @@ The attributes are stored with every cell. S003 and S013 draw them.
 | ? 1048 | | save and restore the cursor | S001 older ways to the alternate screen |
 | ? 1049 | | save the cursor and show an empty alternate screen, or undo both | S001 the alternate screen gives back content and cursor |
 
+## Questions and answers
+
+A reply consists only of fixed text and numbers that LARP worked out (S018 no output makes the terminal
+repeat text of a program). At most 4 KB of replies wait at a time; further questions get none.
+
+| Input | Name | Reply | Test |
+|---|---|---|---|
+| `CSI c`, `CSI 0 c` | DA | `CSI ? 62 ; 22 c`: VT220 with colours | S018 a program learns what the terminal is and that it works |
+| `CSI 5 n` | DSR | `CSI 0 n`: everything works | S018 a program learns what the terminal is and that it works |
+| `CSI 6 n` | CPR | `CSI row ; column R` | S018 a program learns where the cursor is |
+
 ## Keys
 
 What a program receives, as from xterm (`core/keys.blood`). `m` is 1 plus 1 for Shift, 2 for Alt and 4 for
@@ -115,8 +126,7 @@ Ctrl.
 
 - xterm was not available for a direct comparison. The expected results come from knowledge of its
   behaviour, not from running it. S017 checks against `vttest`.
-- Status requests such as `CSI c` and `CSI 6 n` get no answer. No story covers them yet, see
-  [unrefined.md](stories/unrefined.md).
+- Other questions, such as `CSI > c`, get no answer, see [unrefined.md](stories/unrefined.md).
 - Characters without width, such as combining accents, are left out until S014.
 - Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
   on its keys.

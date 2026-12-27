@@ -425,3 +425,41 @@ test "S001 only changed rows are reported" {
     assert changes_of("\x1b[?1049h") == "xxxx"
     assert changes_of("wxyzW") == "-xx-"
 }
+
+/// What a program receives for its output, with `^` for the escape character.
+priv fn replies_to(input: str) -> str {
+    let t = run(20, 10, input)
+    (std.bytes.Bytes.from_vec(t.replies().to_vec()).to_str() ?? "not UTF-8").replace("\u{1b}", "^")
+}
+
+test "S018 a program learns what the terminal is and that it works" {
+    assert replies_to("\x1b[c") == "^[?62;22c"
+    assert replies_to("\x1b[0c") == "^[?62;22c"
+    assert replies_to("\x1b[5n") == "^[0n"
+    for unknown in ["\x1b[1c", "\x1b[n", "\x1b[7n", "\x1b[?5n", "\x1b[>c", "\x1b[=c"] {
+        assert replies_to(unknown) == ""
+    }
+}
+
+test "S018 a program learns where the cursor is" {
+    assert replies_to("\x1b[6n") == "^[1;1R"
+    assert replies_to("\x1b[4;7H\x1b[6n") == "^[4;7R"
+    // A full row leaves the cursor in the last column.
+    assert replies_to("12345678901234567890\x1b[6n") == "^[1;20R"
+    assert replies_to("\x1b[3;8r\x1b[?6h\x1b[2;5H\x1b[6n") == "^[2;5R"
+    // The answers come in the order of the questions.
+    assert replies_to("\x1b[5n\x1b[6n\x1b[c") == "^[0n^[1;1R^[?62;22c"
+}
+
+test "S018 replies are taken once and stay limited" {
+    let t = run(20, 10, "\x1b[5n")
+    t.clear_replies()
+    assert t.replies().is_empty()
+    let question = std.bytes.of_str("\x1b[6n")
+    let before = std.perf.heap_allocs()
+    for _ in 0..10000 { t.feed(question) }
+    assert std.perf.heap_allocs() == before
+    assert t.replies().len() <= MAX_REPLIES
+    // Whole replies only.
+    assert t.replies()[t.replies().len() - 1] == 'R'
+}

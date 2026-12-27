@@ -40,6 +40,7 @@ waits longer than that.
 |---|---|
 | `parser.blood`, `utf8.blood` | Recognise text, control characters and sequences. A table gives action and next state for every state and byte. |
 | `terminal.blood` | State of the terminal, printing, helpers for the handlers |
+| `sequences/replies.blood` | Answers for the program; `app` sends them after each `feed` |
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
 | `grid.blood` | Cells of one screen: erase, insert, delete, scroll |

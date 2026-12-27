@@ -187,6 +187,10 @@ priv fn read_output(mut s: Session) -> bool needs { larp.platform.Desktop } {
     match s.shell.read(mut s.output) {
         .Bytes(n) => {
             s.terminal.feed(s.output[0..n])
+            if !s.terminal.replies().is_empty() {
+                let _ = s.shell.send(s.terminal.replies())
+                s.terminal.clear_replies()
+            }
             true
         }
         .Nothing | .Ended => false
