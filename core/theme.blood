@@ -1,0 +1,52 @@
+// How LARP looks: every colour and size that drawing uses. S008 reads them from files.
+namespace larp.core
+
+/// Colours are 0xRRGGBB.
+pub struct Theme {
+    pub text: u32
+    pub background: u32
+    /// Colours 0 to 15 of the terminal.
+    pub ansi: [u32; 16]
+    pub cursor: u32
+    /// The character under a block cursor.
+    pub cursor_text: u32
+    /// Space between the text and the edge of the window, in logical pixels.
+    pub padding: u64
+}
+
+/// The built-in theme `larp-dark`.
+pub fn dark_theme() -> Theme {
+    Theme {
+        text: 0xd5d9e3, background: 0x16181d
+        ansi: [
+            0x23262e, 0xe8697a, 0x86c779, 0xe3b866, 0x6ea3f7, 0xb98af0, 0x5cc5c9, 0xb9bfcc
+            0x4d5361, 0xf58a98, 0xa3dc96, 0xf2cd85, 0x93bcff, 0xcfa9fb, 0x83dadd, 0xf0f2f7
+        ]
+        cursor: 0x6ea3f7, cursor_text: 0x16181d, padding: 8
+    }
+}
+
+/// The value of a colour a program chose. `default` is for a program that chose none.
+pub fn Theme.colour(t: Theme, colour: Colour, default: u32) -> u32 {
+    match colour {
+        .Default => default
+        .Palette { number } => {
+            if number < 16 { t.ansi[number.to_u64()] } else { fixed_colour(number.to_u32()) }
+        }
+        .Rgb { red, green, blue } => rgb(red.to_u32(), green.to_u32(), blue.to_u32())
+    }
+}
+
+priv fn rgb(red: u32, green: u32, blue: u32) -> u32 { (red << 16) | (green << 8) | blue }
+
+/// Colours 16 to 255, the same in every terminal: a cube of 6x6x6 colours, then 24 greys.
+priv fn fixed_colour(number: u32) -> u32 {
+    if number >= 232 {
+        let grey = 8 + (number - 232) * 10
+        return rgb(grey, grey, grey)
+    }
+    let n = number - 16
+    rgb(cube_level(n / 36), cube_level(n / 6 % 6), cube_level(n % 6))
+}
+
+priv fn cube_level(step: u32) -> u32 { if step == 0 { 0 } else { 55 + step * 40 } }

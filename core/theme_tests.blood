@@ -1,0 +1,14 @@
+namespace larp.core
+
+test "S003 colours come from the theme, the fixed palette or the program" {
+    let t = dark_theme()
+    assert t.colour(.Default, 0x123456) == 0x123456
+    assert t.colour(.Palette { number: 1 }, 0) == t.ansi[1]
+    assert t.colour(.Palette { number: 16 }, 1) == 0x000000
+    assert t.colour(.Palette { number: 196 }, 0) == 0xff0000
+    assert t.colour(.Palette { number: 67 }, 0) == 0x5f87af
+    assert t.colour(.Palette { number: 231 }, 0) == 0xffffff
+    assert t.colour(.Palette { number: 232 }, 0) == 0x080808
+    assert t.colour(.Palette { number: 255 }, 0) == 0xeeeeee
+    assert t.colour(.Rgb { red: 1, green: 2, blue: 3 }, 0) == 0x010203
+}

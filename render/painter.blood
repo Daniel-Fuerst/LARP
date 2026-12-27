@@ -1,0 +1,208 @@
+// Turns the screen of a terminal into pixels. It keeps the last frame and changes only the rows
+// that are different.
+namespace larp.render
+
+/// Rows of pixels, from `from` up to but not including `to`.
+@derive(Copy, Eq, Show)
+pub struct Lines { pub from: u64, pub to: u64 }
+
+/// How everything is laid out, in pixels of the display.
+@derive(Copy, Eq, Show)
+pub struct Layout {
+    pub width: u64
+    pub height: u64
+    pub cell_width: u64
+    pub cell_height: u64
+    pub padding: u64
+}
+
+/// How many columns and rows fit, at least one of each.
+pub fn Layout.columns(l: Layout) -> u64 { fitting(l.width, l.padding, l.cell_width) }
+pub fn Layout.rows(l: Layout) -> u64 { fitting(l.height, l.padding, l.cell_height) }
+
+priv fn fitting(space: u64, padding: u64, cell: u64) -> u64 {
+    if space <= padding * 2 { 1 } else { std.num.max((space - padding * 2) / cell, 1) }
+}
+
+/// A character without an image.
+@derive(Copy, Eq, Show)
+pub struct Missing { pub key: u32, pub cells: u64 }
+
+pub struct Painter {
+    priv layout: Layout
+    priv theme: larp.core.Theme
+    priv pixels: Vec<u32>
+    priv cache: GlyphCache
+    priv missing: Vec<Missing>
+    priv changed: Vec<Lines>
+    /// Where the cursor is in the last frame.
+    priv cursor: Option<larp.core.Cursor>
+    priv is_all_changed: bool
+    priv blend: Blend
+}
+
+pub fn Painter.new(layout: Layout, move theme: larp.core.Theme) -> Painter {
+    Painter {
+        layout, theme, pixels: Vec.filled<u32>(layout.width * layout.height, 0)
+        cache: new_glyph_cache(layout.cell_width, layout.cell_height), missing: [], changed: []
+        cursor: .None, is_all_changed: true, blend: new_blend()
+    }
+}
+
+pub fn Painter.layout(p: Painter) -> Layout { p.layout }
+pub fn Painter.pixels(p: Painter) -> [u32] from { p } { p.pixels }
+
+/// The lines that the last `draw` changed.
+pub fn Painter.changed(p: Painter) -> [Lines] from { p } { p.changed }
+
+/// Changes the size. The images stay if the cells keep theirs.
+pub fn Painter.set_layout(mut p: Painter, layout: Layout) {
+    if layout == p.layout { return }
+    let has_same_cells = layout.cell_width == p.layout.cell_width
+        && layout.cell_height == p.layout.cell_height
+    if !has_same_cells { p.cache = new_glyph_cache(layout.cell_width, layout.cell_height) }
+    p.layout = layout
+    p.pixels = Vec.filled<u32>(layout.width * layout.height, 0)
+    p.is_all_changed = true
+}
+
+/// Lists the characters that `draw` needs and that have no image yet. The caller supplies each
+/// with `add_glyph`.
+pub fn Painter.find_missing(mut p: Painter, t: larp.core.Terminal) -> [Missing] from { p } {
+    p.missing.clear()
+    if is_cache_full(p.cache) {
+        p.cache = new_glyph_cache(p.layout.cell_width, p.layout.cell_height)
+        p.is_all_changed = true
+    }
+    for row in 0..rows_shown(p, t) {
+        if !is_row_due(p, t, row) { continue }
+        for column in 0..columns_shown(p, t) {
+            let cell = t.cell(row, column)
+            let key = cell.character()
+            if key == ' ' || cell.is_tail() || find_glyph(p.cache, key).is_some() { continue }
+            let cells: u64 = if cell.is_wide() { 2 } else { 1 }
+            // Entered at once, still empty, so that it is listed only once.
+            let blank = Vec.filled<u8>(cells * p.layout.cell_width * p.layout.cell_height, 0)
+            enter_glyph(mut p.cache, key, cells, blank)
+            p.missing.push(Missing { key, cells })
+        }
+    }
+    p.missing
+}
+
+/// Supplies an image: `cells` cells wide, one cell high, one byte per pixel, line by line.
+pub fn Painter.add_glyph(mut p: Painter, glyph: Missing, mask: [u8]) {
+    let .Some(found) = find_glyph(p.cache, glyph.key) else { return }
+    let size = found.cells * p.layout.cell_width * p.layout.cell_height
+    let to = p.cache.masks.items.slice_mut(found.start, found.start + size)
+    for i in 0..size { to[i] = mask[i] }
+}
+
+/// Draws everything that changed since the last call. False if there was nothing.
+pub fn Painter.draw(mut p: Painter, t: larp.core.Terminal) -> bool {
+    p.changed.clear()
+    let cursor = shown_cursor(p, t)
+    if p.is_all_changed {
+        let background = p.theme.background
+        for pixel in mut p.pixels { pixel = background }
+        p.changed.push(Lines { from: 0, to: p.layout.height })
+    }
+    for row in 0..rows_shown(p, t) {
+        if !is_row_due(p, t, row) { continue }
+        for column in 0..columns_shown(p, t) { draw_cell(mut p, t, row, column) }
+        if cursor is .Some(at) && at.row == row { draw_cursor(mut p, t, at) }
+        if !p.is_all_changed { add_changed_row(mut p, row) }
+    }
+    p.cursor = cursor
+    p.is_all_changed = false
+    p.changed.len() > 0
+}
+
+/// The screen and the window can differ in size for a moment while the window is resized.
+priv fn rows_shown(p: Painter, t: larp.core.Terminal) -> u64 {
+    std.num.min(p.layout.rows(), t.rows())
+}
+priv fn columns_shown(p: Painter, t: larp.core.Terminal) -> u64 {
+    std.num.min(p.layout.columns(), t.columns())
+}
+
+priv fn shown_cursor(p: Painter, t: larp.core.Terminal) -> Option<larp.core.Cursor> {
+    let at = t.cursor()
+    if !t.is_cursor_visible() || at.row >= rows_shown(p, t) || at.column >= columns_shown(p, t) {
+        return .None
+    }
+    .Some(at)
+}
+
+/// The text of the row changed, or the cursor came, went or moved in it.
+priv fn is_row_due(p: Painter, t: larp.core.Terminal, row: u64) -> bool {
+    if p.is_all_changed || t.is_changed(row) { return true }
+    let new = shown_cursor(p, t)
+    if new == p.cursor { return false }
+    (new is .Some(at) && at.row == row) || (p.cursor is .Some(old) && old.row == row)
+}
+
+/// Neighbouring rows become one stretch.
+priv fn add_changed_row(mut p: Painter, row: u64) {
+    let from = top_of(p.layout, row)
+    let to = from + p.layout.cell_height
+    let n = p.changed.len()
+    if n > 0 && p.changed[n - 1].to == from {
+        p.changed[n - 1].to = to
+    } else {
+        p.changed.push(Lines { from, to })
+    }
+}
+
+priv fn top_of(l: Layout, row: u64) -> u64 { l.padding + row * l.cell_height }
+
+priv fn draw_cell(mut p: Painter, t: larp.core.Terminal, row: u64, column: u64) {
+    let cell = t.cell(row, column)
+    if cell.is_tail() { return }
+    let style = t.style_of(cell)
+    let text = p.theme.colour(style.foreground, p.theme.text)
+    let background = p.theme.colour(style.background, p.theme.background)
+    paint_cell(mut p, cell, row, column, text, background)
+}
+
+/// A block: the cell with the colours of the cursor.
+priv fn draw_cursor(mut p: Painter, t: larp.core.Terminal, at: larp.core.Cursor) {
+    let column = at.column
+    // On the second half of a wide character it covers the whole character.
+    if column > 0 && t.cell(at.row, column).is_tail() { column = column - 1 }
+    let text = p.theme.cursor_text
+    let background = p.theme.cursor
+    paint_cell(mut p, t.cell(at.row, column), at.row, column, text, background)
+}
+
+priv fn paint_cell(
+    mut p: Painter, cell: larp.core.Cell, row: u64, column: u64, text: u32, background: u32
+) {
+    let l = p.layout
+    let left = l.padding + column * l.cell_width
+    // A window smaller than one cell shows a part of it.
+    let cells: u64 = if cell.is_wide() { 2 } else { 1 }
+    let right = std.num.min(left + cells * l.cell_width, l.width)
+    if left >= right { return }
+    let top = top_of(l, row)
+    let glyph = if cell.character() == ' ' { Option<Glyph>.None } else {
+        find_glyph(p.cache, cell.character())
+    }
+    let bottom = std.num.min(top + l.cell_height, l.height)
+    if glyph is .Some(g) {
+        set_blend(mut p.blend, text, background)
+        let stride = g.cells * l.cell_width
+        let width = std.num.min(right - left, stride)
+        for y in top..bottom {
+            let from = g.start + (y - top) * stride
+            let mask: [u8] = p.cache.masks.view_of()[from..from + width]
+            let line = p.pixels.items.slice_mut(y * l.width + left, y * l.width + left + width)
+            blend_line(mut line, mask, p.blend)
+        }
+    } else {
+        for y in top..bottom {
+            let line = p.pixels.items.slice_mut(y * l.width + left, y * l.width + right)
+            for pixel in mut line { pixel = background }
+        }
+    }
+}

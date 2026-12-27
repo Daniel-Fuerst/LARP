@@ -1,0 +1,40 @@
+// Mixing the colour of the text with that of the background. Both are the same for a whole cell, so
+// all 256 mixtures are worked out once and then only looked up.
+namespace larp.render
+
+priv struct Blend { text: u32, background: u32, mixtures: [u32; 256] }
+
+priv fn new_blend() -> Blend { Blend { text: 0, background: 0, mixtures: [0; 256] } }
+
+@inline
+priv fn set_blend(mut b: Blend, text: u32, background: u32) {
+    if b.text != text || b.background != background { fill_blend(mut b, text, background) }
+}
+
+@inline(never)
+priv fn fill_blend(mut b: Blend, text: u32, background: u32) {
+    b.text = text
+    b.background = background
+    for i in 0..256u32 { b.mixtures[i.to_u64()] = mix(text, background, i) }
+}
+
+/// `amount` of 255 parts of the text, the rest of the background.
+priv fn mix(text: u32, background: u32, amount: u32) -> u32 {
+    let rest = 255 - amount
+    let red = (text >> 16 & 255) * amount + (background >> 16 & 255) * rest
+    let green = (text >> 8 & 255) * amount + (background >> 8 & 255) * rest
+    let blue = (text & 255) * amount + (background & 255) * rest
+    (divide_by_255(red) << 16) | (divide_by_255(green) << 8) | divide_by_255(blue)
+}
+
+/// Rounds to the nearest.
+priv fn divide_by_255(n: u32) -> u32 { (n + 127) / 255 }
+
+@inline
+priv fn blend_line(mut line: [u32], mask: [u8], b: Blend) {
+    let i: u64 = 0
+    for pixel in mut line {
+        pixel = b.mixtures[mask[i].to_u64()]
+        i = i + 1
+    }
+}

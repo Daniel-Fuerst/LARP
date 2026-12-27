@@ -1,0 +1,49 @@
+// The images of characters, each as large as the cells it takes. One byte per pixel says how much
+// of it the character covers.
+namespace larp.render
+
+@derive(Copy)
+priv struct Glyph { start: u64, cells: u64 }
+
+priv struct GlyphCache {
+    cell_width: u64
+    cell_height: u64
+    masks: Vec<u8>
+    glyphs: Vec<Glyph>
+    /// The glyph of each ASCII character plus one, or zero. Most text is ASCII.
+    ascii: Vec<u32>
+    others: Map<u32, u32>
+}
+
+/// Programs can print every character there is. Once the images take more than this, the cache
+/// starts over.
+priv const MAX_MASK_BYTES: u64 = 16777216
+
+priv fn new_glyph_cache(cell_width: u64, cell_height: u64) -> GlyphCache {
+    GlyphCache {
+        cell_width, cell_height, masks: [], glyphs: [], ascii: Vec.filled<u32>(128, 0)
+        others: Map.new<u32, u32>()
+    }
+}
+
+@inline
+priv fn find_glyph(c: GlyphCache, key: u32) -> Option<Glyph> {
+    if key < 128 {
+        let number = c.ascii[key.to_u64()]
+        return if number == 0 { .None } else { .Some(c.glyphs[number.to_u64() - 1]) }
+    }
+    if c.others.get_view(key) is .Some(number) { .Some(c.glyphs[number.to_u64()]) } else { .None }
+}
+
+priv fn is_cache_full(c: GlyphCache) -> bool { c.masks.len() > MAX_MASK_BYTES }
+
+priv fn enter_glyph(mut c: GlyphCache, key: u32, cells: u64, mask: [u8]) {
+    let glyph = Glyph { start: c.masks.len(), cells }
+    for value in mask[0..cells * c.cell_width * c.cell_height] { c.masks.push(value) }
+    c.glyphs.push(glyph)
+    if key < 128 {
+        c.ascii[key.to_u64()] = c.glyphs.len().to_u32()
+    } else {
+        c.others.insert(key, c.glyphs.len().to_u32() - 1)
+    }
+}

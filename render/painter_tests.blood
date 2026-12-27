@@ -1,0 +1,139 @@
+namespace larp.render
+
+priv fn test_theme() -> larp.core.Theme {
+    larp.core.Theme {
+        text: 0xffffff, background: 0x000000, cursor: 0x00ff00, cursor_text: 0x0000ff, padding: 1
+        ..larp.core.dark_theme()
+    }
+}
+
+/// A painter with room for this many cells and a margin of one pixel.
+priv fn test_painter(columns: u64, rows: u64) -> Painter {
+    let width = columns * TEST_CELL_WIDTH + 2
+    let height = rows * TEST_CELL_HEIGHT + 2
+    Painter.new(Layout {
+        width, height, cell_width: TEST_CELL_WIDTH, cell_height: TEST_CELL_HEIGHT, padding: 1
+    }, test_theme())
+}
+
+priv fn terminal_with(columns: u64, rows: u64, text: str) -> larp.core.Terminal {
+    let t = larp.core.Terminal.new(columns, rows)
+    t.feed(std.bytes.of_str(text))
+    t
+}
+
+test "S003 letters, colours and the cursor match the stored image" {
+    // A in the colour of the theme, b in red on blue, then the cursor.
+    let t = terminal_with(3, 2, "A\u{1b}[38;2;255;0;0;48;2;0;0;254mb\u{1b}[m")
+    let p = test_painter(3, 2)
+    assert draw_with_test_font(mut p, mut t)
+    let names = [
+        (0x000000u32, "."), (0xffffffu32, "W"), (0xff0000u32, "R"), (0x0000feu32, "B")
+        (0x80007fu32, "+"), (0x00ff00u32, "C")
+    ]
+    let expected = [
+        ".............."
+        "..W..RBBBCCCC."
+        ".W.W.RRBBCCCC."
+        ".WWW.R+RBCCCC."
+        ".W.W.RRBBCCCC."
+        ".....BBBBCCCC."
+        ".............."
+        ".............."
+        ".............."
+        ".............."
+        ".............."
+        ".............."
+    ]
+    let picture = picture_of(p, names)
+    for y in 0..expected.len() { assert picture[y] == expected[y] }
+}
+
+test "S003 the character under the cursor has its own colour" {
+    let t = terminal_with(1, 1, "A\r")
+    let p = test_painter(1, 1)
+    assert draw_with_test_font(mut p, mut t)
+    let picture = picture_of(p, [(0x000000u32, "."), (0x00ff00u32, "C"), (0x0000ffu32, "T")])
+    assert picture[1] == ".CTCC."
+    assert picture[3] == ".TTTC."
+}
+
+test "S003 a wide character covers two cells, and so does the cursor on it" {
+    let t = terminal_with(3, 1, "\u{4e00}")
+    let p = test_painter(3, 1)
+    assert draw_with_test_font(mut p, mut t)
+    let names = [(0x000000u32, "."), (0xffffffu32, "W"), (0x808080u32, "+"), (0x00ff00u32, "C")]
+    assert picture_of(p, names)[3] == ".+WWWWWW+CCCC."
+    t.feed(std.bytes.of_str("\r"))
+    assert draw_with_test_font(mut p, mut t)
+    assert picture_of(p, names)[1] == ".CCCCCCCC....."
+}
+
+test "S003 only the row that changed is drawn" {
+    let t = terminal_with(4, 4, "A\r\nA\r\nA\r\nA\u{1b}[?25l")
+    let p = test_painter(4, 4)
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 0, to: 22 }]
+    assert !draw_with_test_font(mut p, mut t)
+    assert p.changed().len() == 0
+    // Paint over everything: whatever is drawn again shows up.
+    for pixel in mut p.pixels { pixel = 0x123456 }
+    t.feed(std.bytes.of_str("\u{1b}[3;2Hb"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 11, to: 16 }]
+    for y in 0..22u64 {
+        let is_drawn = p.pixels()[y * 18 + 2] != 0x123456
+        assert is_drawn == (y >= 11 && y < 16)
+    }
+}
+
+test "S003 moving the cursor draws the row it left and the row it is in" {
+    let t = terminal_with(4, 4, "")
+    let p = test_painter(4, 4)
+    assert draw_with_test_font(mut p, mut t)
+    t.feed(std.bytes.of_str("\u{1b}[4;1H"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 1, to: 6 }, Lines { from: 16, to: 21 }]
+    t.feed(std.bytes.of_str("\u{1b}[?25l"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 16, to: 21 }]
+}
+
+test "S003 every missing character is asked for once" {
+    let t = terminal_with(4, 2, "AAb \u{4e00}")
+    let p = test_painter(4, 2)
+    let a = Missing { key: 0x41, cells: 1 }
+    let b = Missing { key: 0x62, cells: 1 }
+    assert p.find_missing(t) == [a, b, Missing { key: 0x4e00, cells: 2 }]
+    assert p.find_missing(t).len() == 0
+}
+
+test "S003 a window smaller than a cell is drawn without harm" {
+    let t = terminal_with(1, 1, "A")
+    for (width, height) in [(1u64, 1u64), (3, 3), (4, 60)] {
+        let p = Painter.new(Layout {
+            width, height, cell_width: TEST_CELL_WIDTH, cell_height: TEST_CELL_HEIGHT, padding: 1
+        }, test_theme())
+        assert p.layout().columns() == 1
+        assert draw_with_test_font(mut p, mut t)
+    }
+}
+
+test "S003 drawing uses no new memory" {
+    let t = terminal_with(80, 24, "warm up \u{1b}[31mA\u{1b}[m b\r\n")
+    let p = test_painter(80, 24)
+    assert draw_with_test_font(mut p, mut t)
+    let line = std.bytes.of_str("Ab \u{1b}[31mAA\u{1b}[42mbb\u{1b}[m\r\n")
+    for _ in 0..30 {
+        t.feed(line)
+        let _ = draw_with_test_font(mut p, mut t)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..30 {
+        t.feed(line)
+        assert p.find_missing(t).len() == 0
+        assert p.draw(t)
+        t.clear_changes()
+    }
+    assert std.perf.heap_allocs() == before
+}

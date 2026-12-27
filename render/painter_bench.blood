@@ -1,0 +1,63 @@
+namespace larp.render
+
+// A window of 1920x1080 with cells of 9x20, the size of a full display.
+priv const SCREEN: Layout = Layout {
+    width: 1920, height: 1080, cell_width: 9, cell_height: 20, padding: 8
+}
+
+/// A screen full of text in several colours, and images for it.
+priv fn full_screen() -> (Painter, larp.core.Terminal) {
+    let p = Painter.new(SCREEN, larp.core.dark_theme())
+    let t = larp.core.Terminal.new(SCREEN.columns(), SCREEN.rows())
+    for line in 0..SCREEN.rows() * 2 { feed_line(mut t, line) }
+    let missing = p.find_missing(t).to_vec()
+    for glyph in missing {
+        let mask = [(i * 37 % 256).to_u8() for i in 0..glyph.cells * 180]
+        p.add_glyph(glyph, mask)
+    }
+    let _ = p.draw(t)
+    t.clear_changes()
+    (p, t)
+}
+
+priv fn feed_line(mut t: larp.core.Terminal, number: u64) {
+    let colour = 31 + number % 6
+    t.feed(std.bytes.of_str("\r\n\u{1b}[${colour}m$number\u{1b}[m "))
+    for i in 0..SCREEN.columns() / 12 { t.feed(std.bytes.of_str("some words, ")) }
+}
+
+/// One row changes, as while typing.
+pub fn bench_s003_one_row(mut b: std.perf.Bencher) -> u64 {
+    let (p, t) = full_screen()
+    while b.step() {
+        t.feed([13u8, 'x'])
+        let _ = p.find_missing(t)
+        let _ = p.draw(t)
+        t.clear_changes()
+    }
+    p.pixels()[20000].to_u64()
+}
+
+/// Everything changes.
+pub fn bench_s003_full_screen(mut b: std.perf.Bencher) -> u64 {
+    let (p, t) = full_screen()
+    while b.step() {
+        p.is_all_changed = true
+        let _ = p.find_missing(t)
+        let _ = p.draw(t)
+    }
+    p.pixels()[20000].to_u64()
+}
+
+/// One new line at the bottom moves all others up.
+pub fn bench_s003_scroll_one_line(mut b: std.perf.Bencher) -> u64 {
+    let (p, t) = full_screen()
+    let line = std.bytes.of_str("\r\nanother line of text with some words in it")
+    while b.step() {
+        t.feed(line)
+        let _ = p.find_missing(t)
+        let _ = p.draw(t)
+        t.clear_changes()
+    }
+    p.pixels()[20000].to_u64()
+}

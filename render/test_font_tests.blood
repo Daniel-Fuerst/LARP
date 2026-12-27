@@ -1,0 +1,48 @@
+// A font for tests, so that the expected images do not depend on what is installed. A cell is 4
+// pixels wide and 5 high. `#` is covered, `+` half covered.
+namespace larp.render
+
+priv const TEST_CELL_WIDTH: u64 = 4
+priv const TEST_CELL_HEIGHT: u64 = 5
+
+priv fn test_picture(key: u32) -> str {
+    match key {
+        0x41 => ".#..#.#.###.#.#....."
+        0x62 => "#...##..#+#.##......"
+        // Takes two cells.
+        0x4e00 => "................+######+................"
+        _ => "###.#.#.#.#.###....."
+    }
+}
+
+priv fn test_mask(key: u32) -> Vec<u8> {
+    let picture = test_picture(key)
+    [shade(picture.byte(i)) for i in 0..picture.len()]
+}
+
+priv fn shade(sign: u8) -> u8 { if sign == '#' { 255 } else if sign == '+' { 128 } else { 0 } }
+
+/// Draws like the program does, with the test font. Gives what `draw` gives.
+priv fn draw_with_test_font(mut p: Painter, mut t: larp.core.Terminal) -> bool {
+    let missing = p.find_missing(t).to_vec()
+    for glyph in missing { p.add_glyph(glyph, test_mask(glyph.key)) }
+    let has_drawn = p.draw(t)
+    t.clear_changes()
+    has_drawn
+}
+
+/// The frame as text, one letter per colour from `names`. `?` is any other colour.
+priv fn picture_of(p: Painter, names: [(u32, str)]) -> Vec<str> {
+    let lines: Vec<str> = []
+    for y in 0..p.layout().height {
+        let line: str = ""
+        for x in 0..p.layout().width {
+            let pixel = p.pixels()[y * p.layout().width + x]
+            let name: str = "?"
+            for (colour, letter) in names { if colour == pixel { name = letter.clone() } }
+            line.push(name)
+        }
+        lines.push(line)
+    }
+    lines
+}
