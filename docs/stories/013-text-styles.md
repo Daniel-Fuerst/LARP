@@ -1,6 +1,6 @@
 # S013: Bold, italic, underlines and line drawing
 
-- **Status:** Proposed · **Order:** 14 · **Depends on:** S008
+- **Status:** Confirmed · **Order:** 14 · **Depends on:** S008
 
 ## Story
 

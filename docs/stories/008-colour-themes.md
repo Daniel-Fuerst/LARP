@@ -1,6 +1,6 @@
 # S008: Custom colour themes and settings
 
-- **Status:** Proposed · **Order:** 9 · **Depends on:** S004
+- **Status:** Confirmed · **Order:** 9 · **Depends on:** S004
 
 ## Story
 

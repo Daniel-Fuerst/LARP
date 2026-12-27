@@ -1,6 +1,6 @@
 # S016: Links, window title and bell
 
-- **Status:** Proposed · **Order:** 17 · **Depends on:** S010, S011
+- **Status:** Confirmed · **Order:** 17 · **Depends on:** S010, S011
 
 ## Story
 

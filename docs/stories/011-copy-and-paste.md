@@ -1,6 +1,6 @@
 # S011: Select, copy and paste
 
-- **Status:** Proposed · **Order:** 12 · **Depends on:** S007, S010
+- **Status:** Confirmed · **Order:** 12 · **Depends on:** S007, S010
 
 ## Story
 

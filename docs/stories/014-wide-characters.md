@@ -1,6 +1,6 @@
 # S014: Wide characters, fallback fonts and emoji
 
-- **Status:** Proposed · **Order:** 15 · **Depends on:** S013
+- **Status:** Confirmed · **Order:** 15 · **Depends on:** S013
 
 ## Story
 

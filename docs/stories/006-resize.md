@@ -1,6 +1,6 @@
 # S006: Resizing the window reflows the text
 
-- **Status:** Proposed · **Order:** 7 · **Depends on:** S004
+- **Status:** Confirmed · **Order:** 7 · **Depends on:** S004
 
 ## Story
 

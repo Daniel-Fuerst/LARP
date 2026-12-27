@@ -1,6 +1,6 @@
 # S012: Programs can use the mouse
 
-- **Status:** Proposed · **Order:** 13 · **Depends on:** S011
+- **Status:** Confirmed · **Order:** 13 · **Depends on:** S011
 
 ## Story
 

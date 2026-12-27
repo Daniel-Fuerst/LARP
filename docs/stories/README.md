@@ -1,6 +1,6 @@
 # Story backlog
 
-- **Status:** S000 and S001 confirmed 2026-12-27, the others wait for the owner's confirmation
+- **Status:** S000 to S017 confirmed by the owner on 2026-12-27
 - **Basis:** `docs/brief.md`, ADRs 0001–0005
 
 The order is the proposed order of work. After S004 LARP is usable for simple things; after S012 for
@@ -9,22 +9,22 @@ daily work.
 | Order | ID | Story | Depends on | Size | Status |
 |---|---|---|---|---|---|
 | 1 | [S000](000-skeleton.md) | Project skeleton, tests and benchmarks | – | M | Done |
-| 2 | [S001](001-output-to-screen.md) | Program output becomes a correct screen | S000 | L | In review |
-| 3 | [S002](002-run-a-shell.md) | A shell runs on our own pseudo-terminal | S000 | M | Proposed |
-| 4 | [S003](003-window.md) | A window shows the shell's screen | S001, S002 | L | Proposed |
-| 5 | [S004](004-keyboard.md) | Typing reaches the shell | S003 | M | Proposed |
-| 6 | [S005](005-speed-budgets.md) | Startup and typing speed are checked automatically | S004 | M | Proposed |
-| 7 | [S006](006-resize.md) | Resizing the window reflows the text | S004 | M | Proposed |
-| 8 | [S007](007-scrollback.md) | Scrolling back through earlier output | S006 | M | Proposed |
-| 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | Proposed |
-| 10 | [S009](009-cursors.md) | Different text cursors | S008 | M | Proposed |
-| 11 | [S010](010-mouse-pointer.md) | A fitting mouse pointer | S008 | S | Proposed |
-| 12 | [S011](011-copy-and-paste.md) | Select, copy and paste | S007, S010 | L | Proposed |
-| 13 | [S012](012-mouse-in-programs.md) | Programs can use the mouse | S011 | S | Proposed |
-| 14 | [S013](013-text-styles.md) | Bold, italic, underlines and line drawing | S008 | M | Proposed |
-| 15 | [S014](014-wide-characters.md) | Wide characters, fallback fonts and emoji | S013 | L | Proposed |
-| 16 | [S015](015-zoom.md) | Changing the font size | S006, S013 | S | Proposed |
-| 17 | [S016](016-links-title-bell.md) | Links, window title and bell | S010, S011 | M | Proposed |
+| 2 | [S001](001-output-to-screen.md) | Program output becomes a correct screen | S000 | L | Done |
+| 3 | [S002](002-run-a-shell.md) | A shell runs on our own pseudo-terminal | S000 | M | Confirmed |
+| 4 | [S003](003-window.md) | A window shows the shell's screen | S001, S002 | L | Confirmed |
+| 5 | [S004](004-keyboard.md) | Typing reaches the shell | S003 | M | Confirmed |
+| 6 | [S005](005-speed-budgets.md) | Startup and typing speed are checked automatically | S004 | M | Confirmed |
+| 7 | [S006](006-resize.md) | Resizing the window reflows the text | S004 | M | Confirmed |
+| 8 | [S007](007-scrollback.md) | Scrolling back through earlier output | S006 | M | Confirmed |
+| 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | Confirmed |
+| 10 | [S009](009-cursors.md) | Different text cursors | S008 | M | Confirmed |
+| 11 | [S010](010-mouse-pointer.md) | A fitting mouse pointer | S008 | S | Confirmed |
+| 12 | [S011](011-copy-and-paste.md) | Select, copy and paste | S007, S010 | L | Confirmed |
+| 13 | [S012](012-mouse-in-programs.md) | Programs can use the mouse | S011 | S | Confirmed |
+| 14 | [S013](013-text-styles.md) | Bold, italic, underlines and line drawing | S008 | M | Confirmed |
+| 15 | [S014](014-wide-characters.md) | Wide characters, fallback fonts and emoji | S013 | L | Confirmed |
+| 16 | [S015](015-zoom.md) | Changing the font size | S006, S013 | S | Confirmed |
+| 17 | [S016](016-links-title-bell.md) | Links, window title and bell | S010, S011 | M | Confirmed |
 | – | [S017](017-compatibility-gate.md) | Everyday programs work correctly | S004 | – | Standing gate |
 
 ## Conventions

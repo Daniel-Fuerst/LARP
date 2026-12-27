@@ -1,6 +1,6 @@
 # S007: Scrolling back through earlier output
 
-- **Status:** Proposed · **Order:** 8 · **Depends on:** S006
+- **Status:** Confirmed · **Order:** 8 · **Depends on:** S006
 
 ## Story
 

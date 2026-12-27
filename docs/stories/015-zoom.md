@@ -1,6 +1,6 @@
 # S015: Changing the font size
 
-- **Status:** Proposed · **Order:** 16 · **Depends on:** S006, S013
+- **Status:** Confirmed · **Order:** 16 · **Depends on:** S006, S013
 
 ## Story
 

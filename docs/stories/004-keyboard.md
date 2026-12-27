@@ -1,6 +1,6 @@
 # S004: Typing reaches the shell
 
-- **Status:** Proposed · **Order:** 5 · **Depends on:** S003
+- **Status:** Confirmed · **Order:** 5 · **Depends on:** S003
 
 ## Story
 

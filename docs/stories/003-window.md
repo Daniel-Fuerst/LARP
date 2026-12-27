@@ -1,6 +1,6 @@
 # S003: A window shows the shell's screen
 
-- **Status:** Proposed · **Order:** 4 · **Depends on:** S001, S002
+- **Status:** Confirmed · **Order:** 4 · **Depends on:** S001, S002
 
 ## Story
 

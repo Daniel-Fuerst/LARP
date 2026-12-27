@@ -1,6 +1,6 @@
 # S005: Startup and typing speed are checked automatically
 
-- **Status:** Proposed · **Order:** 6 · **Depends on:** S004
+- **Status:** Confirmed · **Order:** 6 · **Depends on:** S004
 
 ## Story
 

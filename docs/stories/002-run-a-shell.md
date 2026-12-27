@@ -1,6 +1,6 @@
 # S002: A shell runs on our own pseudo-terminal
 
-- **Status:** Proposed · **Order:** 3 · **Depends on:** S000
+- **Status:** Confirmed · **Order:** 3 · **Depends on:** S000
 
 ## Story
 

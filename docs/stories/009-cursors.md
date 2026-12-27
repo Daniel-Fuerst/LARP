@@ -1,6 +1,6 @@
 # S009: Different text cursors
 
-- **Status:** Proposed · **Order:** 10 · **Depends on:** S008
+- **Status:** Confirmed · **Order:** 10 · **Depends on:** S008
 
 ## Story
 

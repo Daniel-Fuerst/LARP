@@ -1,6 +1,6 @@
 # S010: A fitting mouse pointer
 
-- **Status:** Proposed · **Order:** 11 · **Depends on:** S008
+- **Status:** Confirmed · **Order:** 11 · **Depends on:** S008
 
 ## Story
 
