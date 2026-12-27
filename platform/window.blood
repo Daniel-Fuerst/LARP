@@ -9,6 +9,8 @@ pub enum WindowEvent {
     CloseRequested
     /// A key was pressed or repeats itself.
     KeyPressed { press: larp.core.KeyPress }
+    /// The mouse moved over the window.
+    PointerMoved
     /// The wheel was turned by parts of a notch, see `NOTCH`. Up is positive.
     WheelTurned { parts: i32 }
     /// Two fingers moved on the touchpad, in pixels of the display. Down on the pad is positive.
@@ -77,6 +79,7 @@ priv struct Globals {
     fractional_scales: u64 = 0
     decorations: u64 = 0
     seat: u64 = 0
+    cursor_shapes: u64 = 0
 }
 
 /// Connects to the compositor of this session and asks for a window. It appears with the first
@@ -391,6 +394,8 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
         g.fractional_scales = bind(w.registry, w.words, e, .FractionalScaleManager, 1, w.queue)
     } else if name == "zxdg_decoration_manager_v1" {
         g.decorations = bind(w.registry, w.words, e, .DecorationManager, 1, w.queue)
+    } else if name == "wp_cursor_shape_manager_v1" {
+        g.cursor_shapes = bind(w.registry, w.words, e, .CursorShapeManager, 1, w.queue)
     } else if name == "wl_seat" && g.seat == 0 {
         g.seat = bind(w.registry, w.words, e, .Seat, 8, w.queue)
     }
@@ -401,12 +406,7 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
 
 priv fn use_devices(mut w: Window, capabilities: u64) needs { Wayland } {
     let has_pointer = capabilities & SEAT_HAS_POINTER != 0
-    if has_pointer && w.pointer.object == 0 {
-        w.pointer.object = create(w.globals.seat, SEAT_GET_POINTER, .Pointer, [0], w.queue)
-    } else if !has_pointer && w.pointer.object != 0 {
-        destroy(w.pointer.object, POINTER_RELEASE)
-        w.pointer = Pointer {}
-    }
+    use_pointer(mut w, has_pointer)
     let has_keyboard = capabilities & SEAT_HAS_KEYBOARD != 0
     if has_keyboard && w.keyboard_object == 0 {
         w.keyboard_object = create(w.globals.seat, SEAT_GET_KEYBOARD, .Keyboard, [0], w.queue)

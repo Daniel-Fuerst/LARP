@@ -11,6 +11,7 @@ priv fn press_key(mut s: Session, press: larp.core.KeyPress) needs { larp.platfo
     if s.input.is_empty() { return }
     let _ = s.painter.hide_notice()
     show_cursor_again(mut s)
+    s.is_typing = true
     // Whoever types wants to see where.
     let _ = s.terminal.show_newest()
     let _ = s.shell.send(s.input)

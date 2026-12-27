@@ -12,15 +12,77 @@ priv struct Pointer {
     /// logical pixel. Down is positive.
     notches: i32 = 0
     way: i32 = 0
+    /// Sets the shape. Zero if the compositor has no such thing; it chooses one itself then.
+    shapes: u64 = 0
+    /// Of the event with which the pointer entered the window. Zero while it is elsewhere.
+    serial: u64 = 0
+    wanted: larp.core.PointerShape = .Text
+    /// What the compositor was told since the pointer entered.
+    told: Option<larp.core.PointerShape> = .None
 }
 
 priv const SEAT_GET_POINTER: u32 = 0
 priv const SEAT_HAS_POINTER: u64 = 1
+priv const POINTER_SET_CURSOR: u32 = 0
 priv const POINTER_RELEASE: u32 = 1
+priv const SHAPES_GET_POINTER: u32 = 1
+priv const SHAPES_DESTROY: u32 = 0
+priv const SHAPES_SET: u32 = 1
 priv const VERTICAL: i32 = 0
 
-priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> {
+/// Gets the mouse from the compositor, or forgets it if it was unplugged.
+priv fn use_pointer(mut w: Window, exists: bool) needs { Wayland } {
+    if exists && w.pointer.object == 0 {
+        w.pointer.object = create(w.globals.seat, SEAT_GET_POINTER, .Pointer, [0], w.queue)
+        if w.globals.cursor_shapes != 0 {
+            w.pointer.shapes = create(
+                w.globals.cursor_shapes, SHAPES_GET_POINTER, .CursorShapeDevice
+                [0, w.pointer.object], w.queue
+            )
+        }
+    } else if !exists && w.pointer.object != 0 {
+        destroy(w.pointer.shapes, SHAPES_DESTROY)
+        destroy(w.pointer.object, POINTER_RELEASE)
+        w.pointer = Pointer { wanted: w.pointer.wanted }
+    }
+}
+
+/// The pointer over the window. The desktop decides how each shape looks and how large it is.
+pub fn Window.set_pointer(mut w: Window, shape: larp.core.PointerShape) needs { Wayland } {
+    w.pointer.wanted = shape
+    tell_pointer(mut w)
+}
+
+priv fn tell_pointer(mut w: Window) needs { Wayland } {
+    let p = w.pointer
+    if p.serial == 0 || p.told == .Some(p.wanted) { return }
+    w.pointer.told = .Some(p.wanted)
+    // Numbers of the cursor-shape protocol.
+    let number: u64 = match p.wanted {
+        // Without a picture there is no pointer.
+        .Hidden => {
+            send(p.object, POINTER_SET_CURSOR, [p.serial, 0, 0, 0])
+            return
+        }
+        .Arrow => 1
+        .Crosshair => 8
+        .Text => 9
+    }
+    if p.shapes != 0 { send(p.shapes, SHAPES_SET, [p.serial, number]) }
+}
+
+priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs { Wayland } {
     match e.number {
+        // Enter: serial, surface, place.
+        0 => {
+            w.pointer.serial = object_argument(w.words, e, 0) & 0xffffffff
+            // The shape does not outlive a visit to another window.
+            w.pointer.told = .None
+            tell_pointer(mut w)
+        }
+        1 => w.pointer.serial = 0
+        // Motion.
+        2 => return .Some(.PointerMoved)
         // Axis: time, axis, way.
         4 => if number_argument(w.words, e, 1) == VERTICAL {
             w.pointer.way = add_way(w.pointer.way, number_argument(w.words, e, 2))

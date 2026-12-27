@@ -440,3 +440,29 @@ test "S009 losing the focus changes the cursor" {
         assert with_focus == theme.cursor && without == theme.background && again == theme.cursor
     }
 }
+
+test "S010 the pointer hides while typing and returns when the mouse moves" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["cat"])?
+        s.configuration.settings.pointer.hides_while_typing = true
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        let shapes: Vec<larp.core.PointerShape> = []
+        if hands is .Some(h) {
+            h.move_to(800, 500)
+            let _ = run_for(mut s, 100)
+            h.tap(KEY_A)
+            let _ = run_for(mut s, 100)
+            shapes.push(s.configuration.settings.pointer.shape_for(s.is_typing))
+            h.move_to(810, 500)
+            let _ = run_for(mut s, 100)
+            shapes.push(s.configuration.settings.pointer.shape_for(s.is_typing))
+        }
+        let status = run_for(mut s, 50)
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert status.is_none()
+        assert shapes == [larp.core.PointerShape.Hidden, larp.core.PointerShape.Text]
+    }
+}

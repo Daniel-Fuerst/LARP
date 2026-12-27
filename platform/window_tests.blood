@@ -165,6 +165,46 @@ priv fn pointer_event(mut w: Window, number: u64, arguments: [u64]) {
     for a in arguments { w.words.push(a) }
 }
 
+test "S010 the compositor is told the shape once for every visit" {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        // The compositor has a mouse once somebody can move it.
+        let hands = lend_hands(c)
+        let w = open_test_window(c)?
+        assert await_event(mut w) is .Some(.Resized)
+        while w.next_event().is_some() {}
+        let _ = Wayland.wl_display_roundtrip(w.display)
+        while w.next_event().is_some() {}
+        let is_known = w.pointer.shapes != 0
+        w.set_pointer(.Arrow)
+        let before = w.pointer.told
+        pointer_event(mut w, 0, [7, w.surface, 0, 0])
+        let _ = w.next_event()
+        let inside = w.pointer.told
+        w.set_pointer(.Hidden)
+        let hidden = w.pointer.told
+        pointer_event(mut w, 1, [8, w.surface])
+        let _ = w.next_event()
+        w.set_pointer(.Text)
+        let outside = w.pointer.told
+        // The compositor accepts what it is told.
+        w.pointer.serial = 7
+        w.set_pointer(.Text)
+        w.set_pointer(.Crosshair)
+        let _ = Wayland.wl_display_roundtrip(w.display)
+        let error = Wayland.wl_display_get_error(w.display)
+        w.close()
+        stop_compositor(move c)?
+        assert hands.is_some() && is_known
+        assert before.is_none()
+        assert inside == Option.Some(larp.core.PointerShape.Arrow)
+        assert hidden == Option.Some(larp.core.PointerShape.Hidden)
+        // Away from the window nothing is sent.
+        assert outside == hidden
+        assert error == 0
+    }
+}
+
 test "S007 the notches of a wheel count, and the way only without them" {
     provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
         let c = start_compositor()?

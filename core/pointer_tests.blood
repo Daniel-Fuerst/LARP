@@ -1,0 +1,12 @@
+namespace larp.core
+
+test "S010 the pointer follows the settings and what happens" {
+    let s = read_settings("[pointer]\nshape = \"arrow\"\nhide_while_typing = true\n")?
+    assert s.mistakes.is_empty()
+    assert s.settings.pointer.shape_for(false) == .Arrow
+    assert s.settings.pointer.shape_for(true) == .Hidden
+    let usual = default_settings().pointer
+    assert usual.shape_for(false) == .Text && usual.shape_for(true) == .Text
+    // Hiding it for good would leave the user without a pointer.
+    assert read_settings("[pointer]\nshape = \"hidden\"\n")?.mistakes.len() == 1
+}

@@ -18,6 +18,7 @@ pub struct Settings {
     /// Rows for one notch of the mouse wheel.
     pub wheel_rows: u64
     pub cursor: CursorSettings
+    pub pointer: PointerSettings
 }
 
 pub fn default_settings() -> Settings {
@@ -27,6 +28,7 @@ pub fn default_settings() -> Settings {
         cursor: CursorSettings {
             shape: .Block, blinks: false, unfocused: .Hollow, interval: 500, blink_time: 10
         }
+        pointer: PointerSettings { shape: .Text, hides_while_typing: false }
     }
 }
 
@@ -62,6 +64,12 @@ priv fn settings_from(mut r: ValueReader) -> Settings {
             blinks: read_flag(mut r, "cursor.blink", d.cursor.blinks)
             interval: read_whole(mut r, "cursor.blink_interval", d.cursor.interval, 100, 10000)
             blink_time: read_whole(mut r, "cursor.blink_time", d.cursor.blink_time, 1, 3600)
+        }
+        pointer: PointerSettings {
+            shape: POINTER_SHAPES[read_choice(mut r, "pointer.shape", 0, POINTER_NAMES)]
+            hides_while_typing: read_flag(
+                mut r, "pointer.hide_while_typing", d.pointer.hides_while_typing
+            )
         }
         ..d
     }

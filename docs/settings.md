@@ -14,6 +14,8 @@ LARP works without any file. To change something, create `$XDG_CONFIG_HOME/larp/
 | `cursor.blink` | whether the cursor blinks | `false` |
 | `cursor.blink_interval` | milliseconds it is visible, and then not, from 100 to 10000 | `500` |
 | `cursor.blink_time` | seconds without a key press after which it stops blinking, from 1 to 3600 | `10` |
+| `pointer.shape` | the mouse pointer over text: `"text"` (an I-beam), `"arrow"` or `"crosshair"` | `"text"` |
+| `pointer.hide_while_typing` | hide the pointer until the mouse moves | `false` |
 | `scrollback.lines` | rows that are kept above the screen, from 0 to 1000000 | `10000` |
 
 ```toml
@@ -29,7 +31,7 @@ lines = 50000
 
 ## Changes and mistakes
 
-- LARP notices when you save. The theme and the cursor apply to open windows at once; the other settings apply to new
+- LARP notices when you save. The theme, the cursor and the pointer apply to open windows at once; the other settings apply to new
   windows.
 - If the folder `larp` did not exist when a window was opened, that window does not notice it.
 - A wrong value leaves the default, an unknown name is ignored, and a file that is not valid TOML is not used at

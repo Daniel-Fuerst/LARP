@@ -48,6 +48,7 @@ waits longer than that.
 | `theme.blood`, `settings.blood` | Every theme value and every setting, declared once in `theme_from` and `settings_from` |
 | `colours.blood` | The colours that count now: the theme's, or what a program chose |
 | `cursor_look.blood` | Which cursor to show: settings, program, focus, blinking |
+| `pointer_look.blood` | Which mouse pointer to show |
 | `history.blood` | The view into the history, and emptying it |
 | `shortcuts.blood` | Keys that LARP acts on itself |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
@@ -113,7 +114,7 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `wayland.blood`, `vendor/` | Calls, request numbers and tables of the protocols |
 | `events.blood` | How events get from C to Blood |
 | `keyboard.blood` | Key numbers to characters with xkbcommon; dead keys; repetition |
-| `pointer.blood` | Wheel and touchpad: collects what belongs together |
+| `pointer.blood` | Wheel and touchpad: collects what belongs together. Tells the compositor the pointer's shape |
 | `files.blood` | Finds, reads and watches the files of the user |
 | `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
 | `waiting.blood` | `epoll` |

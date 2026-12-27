@@ -23,6 +23,8 @@ pub linear struct Session {
     pub terminal: larp.core.Terminal
     priv painter: larp.render.Painter
     priv has_focus: bool
+    /// A key was pressed and the mouse has not moved since.
+    priv is_typing: bool
     /// When a key was last pressed, and when a blinking cursor changes next.
     priv last_activity: u64
     priv next_blink: Option<u64>
@@ -108,6 +110,7 @@ pub fn open_session(
         shell, window, waiter, font, font_file, scale, configuration, terminal, painter
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
+        is_typing: false
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
     }
@@ -202,6 +205,7 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
                 show_cursor_again(mut s)
             }
             .KeyPressed { press } => press_key(mut s, press)
+            .PointerMoved => s.is_typing = false
             .WheelTurned { parts } => {
                 let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
                 scroll(mut s, notches * s.configuration.settings.wheel_rows.to_f64())
@@ -215,6 +219,7 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     s.shell.send_rest()
     let has_more = read_output(mut s)
     update_cursor(mut s)
+    s.window.set_pointer(s.configuration.settings.pointer.shape_for(s.is_typing))
     if s.window.can_show() { show_frame(mut s) }
     if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
     s.waiter.follow_input(s.shell)

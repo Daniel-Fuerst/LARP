@@ -1,0 +1,27 @@
+// Which mouse pointer tells best what a click will do.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum PointerShape {
+    /// The I-beam: text can be selected.
+    Text
+    Arrow
+    Crosshair
+    Hidden
+}
+
+/// Part of the settings.
+@derive(Copy)
+pub struct PointerSettings {
+    /// The pointer over text.
+    pub shape: PointerShape
+    pub hides_while_typing: bool
+}
+
+priv const POINTER_NAMES: [str; 3] = ["text", "arrow", "crosshair"]
+priv const POINTER_SHAPES: [PointerShape; 3] = [.Text, .Arrow, .Crosshair]
+
+/// `is_typing` is true from a key press until the mouse moves.
+pub fn PointerSettings.shape_for(s: PointerSettings, is_typing: bool) -> PointerShape {
+    if is_typing && s.hides_while_typing { .Hidden } else { s.shape }
+}

@@ -1,6 +1,6 @@
 # S010: A fitting mouse pointer
 
-- **Status:** Confirmed · **Order:** 11 · **Depends on:** S008
+- **Status:** In review · **Order:** 11 · **Depends on:** S008
 
 ## Story
 
@@ -27,3 +27,6 @@ As a user, I want the mouse pointer to show what a click will do.
 
 - Uses the `cursor-shape` protocol (ADR 0003). The arrow for programs that use the mouse
   comes with S012, the hand over links with S016.
+- The setting offers an I-beam, an arrow and a crosshair. "Hidden" is no choice, so that nobody loses the
+  pointer for good.
+- Without the `cursor-shape` protocol the compositor chooses the pointer itself.
