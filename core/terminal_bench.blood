@@ -1,0 +1,57 @@
+// Throughput of the terminal without drawing (S001). Every benchmark feeds the same block of about
+// 64 KiB over and over to a screen of 80x24, in one piece.
+namespace larp.core
+
+/// Lines of ASCII text of different lengths, some longer than the screen, like a log file.
+pub fn bench_s001_plain_text(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.with_capacity(70000)
+    let i: u64 = 0
+    while input.len() < 65536 {
+        for _ in 0..(i * 7 % 20) + 1 { input.push_str("lorem ") }
+        input.push_str("\r\n")
+        i = i + 1
+    }
+    measure(mut b, input.view_of())
+}
+
+/// Short words in changing colours, like a listing or a compiler's output.
+pub fn bench_s001_coloured_text(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.with_capacity(70000)
+    let i: u64 = 0
+    while input.len() < 65536 {
+        match i % 4 {
+            0 => input.push_str("\x1b[1;3${i % 8}mword\x1b[0m ")
+            1 => input.push_str("\x1b[38;5;${i % 256}mnumber\x1b[39m ")
+            2 => input.push_str("\x1b[48;2;${i % 256};20;30mtrue\x1b[m ")
+            _ => input.push_str("plain text\r\n")
+        }
+        i = i + 1
+    }
+    measure(mut b, input.view_of())
+}
+
+/// Jumps, erasing and few characters, like a full-screen program that updates parts of its screen.
+pub fn bench_s001_cursor_movement(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.with_capacity(70000)
+    let i: u64 = 0
+    while input.len() < 65536 {
+        input.push_str("\x1b[${i % 24 + 1};${i * 7 % 70 + 1}Hab\x1b[K\x1b[A\x1b[3Cc\x1b[2Dd")
+        if i % 16 == 0 { input.push_str("\x1b[5;20r\x1b[5H\x1b[L\x1b[20H\n\x1b[r") }
+        i = i + 1
+    }
+    measure(mut b, input.view_of())
+}
+
+/// Text in several languages, most of it outside ASCII.
+pub fn bench_s001_unicode_text(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.with_capacity(70000)
+    while input.len() < 65536 { input.push_str("Größe — Привет, мир! 一言 ┌──┐ naïve\r\n") }
+    measure(mut b, input.view_of())
+}
+
+priv fn measure(mut b: std.perf.Bencher, input: [u8]) -> u64 {
+    let t = Terminal.new(80, 24)
+    b.set_bytes_per_iter(input.len())
+    while b.step() { t.feed(input) }
+    t.cell(0, 0).character().to_u64() + t.cursor().column
+}
