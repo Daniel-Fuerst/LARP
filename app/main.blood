@@ -1,6 +1,48 @@
 namespace larp.app
 
-/// Reports the version. The window and the shell arrive with S002 and S003.
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    larp.platform.print_line("LARP ${larp.core.VERSION}")?
+pub fn main() -> u8 {
+    provide { larp.platform.System, std.Unsafe, std.sys.SystemEnv, std.sys.SystemStdio } {
+        match read_arguments(larp.platform.command_line()) {
+            .Open { command } => open(command)
+            .ShowVersion => print(version_line())
+            .ShowHelp => print(HELP)
+            .Refuse { reason } => { larp.platform.print_error(reason); 2 }
+        }
+    }
+}
+
+priv fn version_line() -> str { "LARP ${larp.core.VERSION}\n" }
+
+priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    try { larp.platform.print_text(text)?; 0 } catch { std.sys.IoError { .. } => 1 }
+}
+
+/// Runs the program and passes its output on until it ends. S003 puts the window here.
+priv fn open(command: [str]) -> u8
+    needs { larp.platform.Native, std.sys.Env, std.sys.Stdio } {
+    let program = command.to_vec()
+    if program.is_empty() { program.push(larp.platform.default_shell()) }
+    let size = larp.platform.Size { columns: 80, rows: 24, width: 0, height: 0 }
+    let shell = try { larp.platform.start_command(program, size)? } catch {
+        larp.platform.StartError { message } => {
+            larp.platform.print_error(message)
+            return 1
+        }
+    }
+    let buffer = Vec.filled<u8>(65536, 0)
+    let status: Option<u8> = .None
+    while true {
+        match shell.read(mut buffer) {
+            .Bytes(n) => { let _ = larp.platform.print_bytes(buffer[0..n]) }
+            .Nothing => {
+                if status.is_some() { break }
+                shell.wait(-1)
+                status = shell.exit_status()
+            }
+            .Ended => break
+        }
+    }
+    let result = status ?? (shell.wait_for_exit(1000) ?? 0)
+    shell.close()
+    result
 }

@@ -1,0 +1,24 @@
+namespace larp.app
+
+test "S002 without arguments the shell runs" {
+    assert read_arguments([]) == Request.Open { command: [] }
+}
+
+test "S002 everything after -e is the program and its arguments" {
+    assert read_arguments(["-e", "htop"]) == Request.Open { command: ["htop"] }
+    let command: Vec<str> = ["ls", "-e", "--help"]
+    assert read_arguments(["-e", "ls", "-e", "--help"]) == Request.Open { command }
+}
+
+test "S002 a wrong command line is refused with the reason" {
+    assert read_arguments(["-e"]) == Request.Refuse { reason: "-e needs a program" }
+    let reason = "unknown option --what, see larp --help"
+    assert read_arguments(["--what"]) == Request.Refuse { reason }
+}
+
+test "S000 the program reports its name and version" {
+    provide { std.sys.Stdio.Capture } {
+        larp.platform.print_text(version_line())?
+        assert std.sys.Stdio.Capture.stdout_text()? == "LARP ${larp.core.VERSION}\n"
+    }
+}

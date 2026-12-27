@@ -1,0 +1,26 @@
+// The command line.
+namespace larp.app
+
+@derive(Eq, Show)
+pub enum Request {
+    /// Open a terminal with this program, or with the shell if there is none.
+    Open { command: Vec<str> }
+    ShowVersion
+    ShowHelp
+    /// The command line makes no sense. The text says why.
+    Refuse { reason: str }
+}
+
+pub const HELP: str = "Usage: larp [-e PROGRAM [ARGUMENT...]]\n\n  -e PROGRAM ...  run this program instead of the shell\n  --version       print the version\n  --help          print this help\n"
+
+/// Everything after `-e` belongs to the program, also words that start with a dash.
+pub fn read_arguments(arguments: [str]) -> Request {
+    if arguments.is_empty() { return .Open { command: [] } }
+    if arguments[0] == "--version" { return .ShowVersion }
+    if arguments[0] == "--help" { return .ShowHelp }
+    if arguments[0] != "-e" {
+        return .Refuse { reason: "unknown option ${arguments[0]}, see larp --help" }
+    }
+    if arguments.len() == 1 { return .Refuse { reason: "-e needs a program" } }
+    .Open { command: arguments[1..].to_vec() }
+}

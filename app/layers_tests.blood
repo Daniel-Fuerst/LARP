@@ -103,6 +103,59 @@ test "S000 layer check refuses a manifest without limits" {
     assert c[0] == "core/package.blood:3: declares C functions"
 }
 
+test "S002 app opens unsafe access for platform but never uses it" {
+    provide { std.sys.Host } {
+        let findings: Vec<str> = []
+        for entry in std.fs_ops.walk_dir("app")? {
+            if entry.is_dir { continue }
+            if is_c_file(entry.path) { findings.push("${entry.path}:1: C file") }
+            if !entry.path.ends_with(".blood") || entry.path.ends_with("_tests.blood") { continue }
+            let text = std.sys.Fs.read_text(entry.path)?
+            findings.append_move(move app_findings(entry.path, text))
+        }
+        if findings.len() > 0 { std.r#test.fail_msg(std.text.join(findings, "\n")) }
+    }
+}
+
+test "S002 the check of app tells opening from using" {
+    let main = "pub fn main() { provide { larp.platform.System, std.Unsafe } { open() } }"
+    assert app_findings("app/main.blood", main).len() == 0
+    assert app_findings("app/other.blood", main)[0] == "app/other.blood:1: uses `std.Unsafe`"
+    assert app_findings("app/main.blood", "fn f() needs { std.Unsafe } {}").len() == 1
+    assert app_findings("app/x.blood", "fn f(p: std.ffi.Ptr<u8>) {}").len() == 1
+    assert app_findings("app/x.blood", "extern service C {}").len() == 1
+    assert app_findings("app/package.blood", "Package { ffi: Ffi {} }").len() == 0
+    assert app_findings("app/package.blood", "Package { ffi: Ffi { symbols: [] } }").len() == 1
+}
+
+/// Checks one source file of `app`. Only `main` can open unsafe access for the whole program, so it
+/// has to name it, but nothing in `app` may use it.
+priv fn app_findings(file: str, source: str) -> Vec<str> {
+    let words = read_words(source)
+    let found: Vec<str> = []
+    let opens = false
+    for i in 0..words.len() {
+        let line = words[i].line
+        let word: view str = words[i].text
+        if word == "provide" {
+            opens = file.ends_with("/main.blood")
+        } else if word == "}" {
+            opens = false
+        } else if word.starts_with("std.Unsafe") && !(opens && word == "std.Unsafe") {
+            found.push("$file:$line: uses `std.Unsafe`")
+        } else if word.starts_with("std.ffi.") {
+            found.push("$file:$line: uses `$word`")
+        } else if word == "extern" && word_is(words, i + 1, "service") {
+            found.push("$file:$line: declares C functions")
+        } else if word == "@c_fn" || word == "@export" {
+            found.push("$file:$line: exports a function to C")
+        } else if word == "Ffi" && !word_is(words, i + 2, "}") {
+            found.push("$file:$line: declares C functions")
+        }
+    }
+    found
+}
+
 /// Everything outside `std` belongs to LARP and is checked where it is declared. Inside `std`, only
 /// these services stay in memory. New ones must be added here on purpose.
 priv fn is_pure_service(path: str) -> bool {
