@@ -84,29 +84,37 @@ compositor comes on top; the budgets below include it.
 `check` and `bench` run it last. Alone, after building LARP:
 
 ```sh
-blood run larp.measure.main -- report ./larp
+blood run --release larp.measure.main -- report ./larp
 ```
+
+Without `--release` the measuring program itself is slow, and that would count as LARP's time.
 
 It fails if a limit is exceeded. A value above the goal is only pointed out. Measured on 2026-12-27 on the
 owner's PC with other programs running:
 
 | Measurement | Measured | Goal | Limit |
 |---|---|---|---|
-| Start to first frame, median of 30 | 5.0 ms | 15 ms | 30 ms |
-| Start to first frame, slowest of 30 | 10.1 ms | 15 ms | 30 ms |
-| First start ever, without the font cache | 12.2 ms | – | – |
-| Start on the slower efficiency cores | 6.0 ms | 15 ms | 30 ms |
-| Key to frame, LARP's own processor time, 99 of 100 | 0.06 ms | – | 2 ms |
-| Key to frame with all waits, median | 0.09 ms | – | – |
-| Frame in which all 10,550 cells are new, 99 of 100 | 3.4 ms | – | 6 ms |
-| New terminal with a running program (S002) | 0.31 ms | – | – |
+| Start to first frame, median of 30 | 5.6 ms | 15 ms | 30 ms |
+| Start to first frame, slowest of 30 | 7.3 ms | 15 ms | 30 ms |
+| First start ever, without the font cache | 11.1 ms | – | – |
+| Start on the slower efficiency cores | 7.6 ms | 15 ms | 30 ms |
+| Key to frame, LARP's own processor time, 99 of 100 | 0.09 ms | – | 2 ms |
+| Key to frame with all waits, median | 0.14 ms | – | – |
+| Frame in which all 10,550 cells are new, 99 of 100 | 4.5 ms | – | 6 ms |
+| New terminal with a running program (S002) | 0.55 ms | – | – |
 | Wake-ups of an idle window in 10 seconds | 0 | – | 0 |
 
 | Terminal | Start to first frame | Private memory |
 |---|---|---|
-| LARP | 4.4 ms | 6 MB |
-| kitty | 95 ms | 73 MB |
-| Konsole | 75 ms | 27 MB |
+| LARP | 5.2 ms | 6 MB |
+| kitty | 93 ms | 72 MB |
+| Konsole | 74 ms | 26 MB |
+
+**The clock of the processor decides more than the code.** With the power profile "balanced", a PC that has
+nothing to do lowers its clock to 800 MHz. The same program then took 15 to 18 ms to start, and a completely
+new frame took 9 ms instead of 2. That is above the goal for the start and above the 6 ms for a frame. So
+two cores are kept busy while the budgets are checked; otherwise the result would depend on what else the
+PC does. The lines "idle PC" show the times without that, for information. They vary a lot from run to run.
 
 What the numbers mean:
 
@@ -121,4 +129,9 @@ What the numbers mean:
 
 **Comparison with `main`:** the start time is also compared between both versions. Each of the 12 samples is
 the best of six starts, because a busy machine can only make a start slower. Identical programs differed by
--0.8 % to +3.6 % in five comparisons, so the tolerance is 10 %.
+-5.8 % to +8.6 % in eight comparisons, so the tolerance is 15 %. Slow growth over many changes is caught by
+the goal and the limit.
+
+**What was tried:** `bench_s005_many_colours` draws text that changes its colour every seven characters.
+Keeping the mixtures of 64 pairs of colours made it 9 % faster. Mixing eight pixels at a time with vector
+operations was no faster than looking the mixtures up: a frame of 8 MB is limited by the memory.

@@ -22,7 +22,8 @@ test "S005 percentiles come from the sorted samples" {
 
 test "S005 the first frame is found in what a program says to the compositor" {
     let log = new_frame_log()
-    read_log(mut log, std.bytes.of_str("[1.0]  -> wl_surface#10.commit()\n[1.1] {q}  -> wl_surface#10.att"))
+    let start = "[1.0]  -> wl_surface#10.commit()\n[1.1] {q}  -> wl_surface#10.att"
+    read_log(mut log, std.bytes.of_str(start))
     assert !log.has_frame
     read_log(mut log, std.bytes.of_str("ach(wl_buffer#18, 0, 0)\n"))
     assert log.has_frame

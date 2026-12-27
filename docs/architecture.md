@@ -70,8 +70,8 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 `render` needs no font, and tests supply their own.
 
 - **Images are as large as their cells** and hold one byte per pixel: how much the character covers.
-- **`Blend`** works out all 256 mixtures of two colours once and then looks them up, because text and
-  background are the same for a whole cell.
+- **`Blends`** works out all 256 mixtures of two colours once and then looks them up, because text and
+  background are the same for a whole cell. It keeps the last 64 pairs.
 - **Everything visible comes from `Theme`.** A new element needs values there and in
   [theming.md](theming.md).
 

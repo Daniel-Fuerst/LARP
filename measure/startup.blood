@@ -1,7 +1,7 @@
-// The time from starting a program to its first frame, seen from outside and so in the same way for
-// every terminal. The Wayland library reports each request if `WAYLAND_DEBUG` is set; the first frame
-// is there when the first picture is attached to a surface. What the compositor needs afterwards is
-// the same for all and not included.
+// The time from starting a program to its first frame, seen from outside and so in the same way
+// for every terminal. The Wayland library reports each request if `WAYLAND_DEBUG` is set; the first
+// frame is there when the first picture is attached to a surface. What the compositor needs
+// afterwards is the same for all and not included.
 namespace larp.measure
 
 /// Looks for the first frame in the report of the Wayland library, which comes in pieces.

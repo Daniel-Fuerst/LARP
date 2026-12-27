@@ -9,7 +9,7 @@ namespace larp.tools
 priv const TOLERANCE_PERMILLE: u32 = 50
 
 /// The same for starting LARP, which depends on much more than LARP.
-priv const START_TOLERANCE_PERMILLE: u32 = 100
+priv const START_TOLERANCE_PERMILLE: u32 = 150
 
 /// Runs per side.
 priv const ROUNDS: u64 = 10
@@ -96,9 +96,8 @@ priv fn bench(root: str, reference: str) -> u8
     if !starts_as_fast(root, baseline_dir)? { failed = true }
     std.sys.Stdio.write_out("\n")?
     // One after the other: nothing else may run while something is measured.
-    if !passes(root, "blood", ["run", "larp.measure.main", "--", "report", "$root/larp"])? {
-        failed = true
-    }
+    let report = ["run", "--release", "larp.measure.main", "--", "report", "$root/larp"]
+    if !passes(root, "blood", report)? { failed = true }
     if failed { 1 } else { 0 }
 }
 
@@ -115,7 +114,8 @@ priv fn starts_as_fast(root: str, baseline_dir: str) -> bool
         }
     }
     let arguments = [
-        "run", "larp.measure.main", "--", "compare", "$baseline_dir/larp", "$root/larp"
+        "run", "--release", "larp.measure.main", "--", "compare"
+        "$baseline_dir/larp", "$root/larp"
     ]
     let output = captured(root, "blood", arguments)?
     if output.status != .Code(0) {

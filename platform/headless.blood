@@ -155,3 +155,28 @@ pub fn processor_time() -> u64 needs { System } {
     let _ = System.clock_gettime(CLOCK_THREAD_CPUTIME_ID, mut time)
     time.seconds * 1000000000 + time.nanoseconds
 }
+
+/// Keeps two cores busy until `rest`. A PC with nothing to do lowers its clock so far that the same
+/// work takes three to four times as long, which would hide every difference in the program.
+pub struct Exercise { priv terminals: Vec<i32>, priv processes: Vec<(i32, i32)> }
+
+pub fn start_exercise() -> Exercise needs { Native, std.sys.Env } fails { StartError } {
+    let e = Exercise { terminals: [], processes: [] }
+    for _ in 0..2 {
+        // Ends by itself in case nobody stops it.
+        let command = ["timeout", "60", "sh", "-c", "while :; do :; done"]
+        let size = Size { columns: 80, rows: 24, width: 0, height: 0 }
+        let Shell { terminal, process, watcher, .. } = start_command(command, size)?
+        e.terminals.push(terminal)
+        e.processes.push((process, watcher))
+    }
+    e
+}
+
+pub fn Exercise.rest(move e: Exercise) needs { Native } {
+    let Exercise { terminals, processes } = move e
+    for i in 0..terminals.len() {
+        let (process, watcher) = processes[i]
+        Shell { terminal: terminals[i], process, watcher, unsent: [], sent: 0 }.close()
+    }
+}

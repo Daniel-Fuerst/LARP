@@ -4,11 +4,27 @@ namespace larp.render
 
 priv struct Blend { text: u32, background: u32, mixtures: [u32; 256] }
 
-priv fn new_blend() -> Blend { Blend { text: 0, background: 0, mixtures: [0; 256] } }
+/// Highlighted text changes its colours every few characters and comes back to the same ones, so
+/// the mixtures of recent pairs are kept. A power of two, because the place is a part of the hash.
+priv const KEPT_BLENDS: u64 = 64
 
+/// Every pair of colours has one place, where it replaces whatever was there.
+priv struct Blends { kept: Vec<Blend> }
+
+priv fn new_blends() -> Blends {
+    // Black on black is right from the start: all its mixtures are zero.
+    Blends { kept: [Blend { text: 0, background: 0, mixtures: [0; 256] } for _ in 0..KEPT_BLENDS] }
+}
+
+/// The place of the mixtures for these colours, worked out if needed.
 @inline
-priv fn set_blend(mut b: Blend, text: u32, background: u32) {
-    if b.text != text || b.background != background { fill_blend(mut b, text, background) }
+priv fn find_blend(mut b: Blends, text: u32, background: u32) -> u64 {
+    let hash = (text.to_u64() * 31 + background.to_u64()) * 0x9e3779b1
+    let i = (hash >> 20) % KEPT_BLENDS
+    if b.kept[i].text != text || b.kept[i].background != background {
+        fill_blend(mut b.kept[i], text, background)
+    }
+    i
 }
 
 @inline(never)

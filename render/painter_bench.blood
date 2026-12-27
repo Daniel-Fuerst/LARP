@@ -61,3 +61,18 @@ pub fn bench_s003_scroll_one_line(mut b: std.perf.Bencher) -> u64 {
     }
     p.pixels()[20000].to_u64()
 }
+
+/// Everything changes, with a new colour every few characters as in highlighted source code.
+pub fn bench_s005_many_colours(mut b: std.perf.Bencher) -> u64 {
+    let (p, t) = full_screen()
+    t.feed(std.bytes.of_str("\u{1b}[H"))
+    for i in 0..SCREEN.columns() * SCREEN.rows() / 7 {
+        t.feed(std.bytes.of_str("\u{1b}[${31 + i % 6}mwords, "))
+    }
+    while b.step() {
+        p.is_all_changed = true
+        let _ = p.find_missing(t)
+        let _ = p.draw(t)
+    }
+    p.pixels()[20000].to_u64()
+}

@@ -48,5 +48,8 @@ As the owner, I want LARP's speed measured from now on, so that no later feature
 - Sets the memory budget from measurements and enters it in the brief after the owner agrees.
 - Results and what they mean: `docs/benchmarks.md`. The frequency cannot be limited without root, so the
   second run uses the efficiency cores of the reference PC.
+- **Open for the owner:** on an idle PC in the power profile "balanced" the clock is so low that a
+  completely new frame took 9 ms, above the limit of 6 ms, and a start 15 to 18 ms. The check keeps the clock
+  up, see `docs/benchmarks.md`. If the limits shall hold at the lowest clock too, that is a story of its own.
 - **Open for the owner:** the memory budget. Measured are 6 MB of private memory for a window of 100x30.
   Proposal for the brief: at most 15 MB for a new window, and what the scrollback setting needs on top.

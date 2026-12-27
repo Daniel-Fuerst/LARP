@@ -35,25 +35,24 @@ priv fn report(binary: str) -> u8
     let lines: Vec<Line> = []
     let program = [binary.clone(), "-e", "sleep", "60"]
 
+    // First as the PC is, mostly idle and with a low clock, only for information.
+    let idle_start = median_start(c, program, 15)
+    let (idle_frames, _) = time_full_frames(c, 60)?
+    let idle_keys = time_keys(c, 50)?
+
+    let exercise = larp.platform.start_exercise()?
     let first: Vec<u64> = []
     for i in 0..10u64 { add_start(mut first, time_start(c, "first$i", program, false)) }
-    // The first start of these fills the cache.
-    let _ = time_start(c, "warm", program, false)
-    let warm: Vec<u64> = []
-    for _ in 0..30 { add_start(mut warm, time_start(c, "warm", program, false)) }
-    // The slowest core of the reference PC, because the limit of the frequency needs root.
-    let slow_core = "${std.sys.Fs.read_text("/sys/devices/cpu_atom/cpus") ?? ""}".trim()
-    let slow: Vec<u64> = []
-    if !slow_core.is_empty() {
-        let pinned = ["taskset", "-c", slow_core, binary.clone(), "-e", "sleep", "60"]
-        for _ in 0..15 { add_start(mut slow, time_start(c, "warm", pinned, false)) }
-    }
+    let warm = start_times(c, program, 30)
+    // The slowest cores of the reference PC, because limiting the clock needs root.
+    let slow_cores = (std.sys.Fs.read_text("/sys/devices/cpu_atom/cpus") ?? "").trim()
     let start = Budget { goal: 15 * MILLISECOND, limit: 30 * MILLISECOND }
     lines.push(start.line("start to first frame, median", percentile(warm, 50)))
     lines.push(start.line("start to first frame, slowest of 30", percentile(warm, 100)))
     lines.push(NO_BUDGET.line("first start ever, median", percentile(first, 50)))
-    if slow.len() > 0 {
-        lines.push(start.line("start on efficiency cores, median", percentile(slow, 50)))
+    if !slow_cores.is_empty() {
+        let pinned = ["taskset", "-c", slow_cores, binary.clone(), "-e", "sleep", "60"]
+        lines.push(start.line("start on efficiency cores, median", median_start(c, pinned, 15)))
     }
 
     let keys = time_keys(c, 150)?
@@ -67,6 +66,12 @@ priv fn report(binary: str) -> u8
     lines.push(frame.line("full frame of $cells cells, 99 of 100", percentile(frames, 99)))
     let program_start = measure_program_start()?
     lines.push(NO_BUDGET.line("new terminal with a running program", program_start))
+    exercise.rest()
+
+    lines.push(NO_BUDGET.line("idle PC: start to first frame, median", idle_start))
+    let idle_key = percentile(idle_keys.own, 50)
+    lines.push(NO_BUDGET.line("idle PC: key to frame, own time, median", idle_key))
+    lines.push(NO_BUDGET.line("idle PC: full frame, median", percentile(idle_frames, 50)))
 
     let failed = false
     print("Budgets")?
@@ -94,6 +99,20 @@ priv fn report(binary: str) -> u8
 
 priv fn add_start(mut times: Vec<u64>, start: Option<Start>) {
     if start is .Some(s) { times.push(s.time) }
+}
+
+/// The times of several starts with filled caches.
+priv fn start_times(c: larp.platform.Compositor, program: [str], count: u64) -> Vec<u64>
+    needs { larp.platform.Desktop } {
+    let _ = time_start(c, "warm", program, false)
+    let times: Vec<u64> = []
+    for _ in 0..count { add_start(mut times, time_start(c, "warm", program, false)) }
+    times
+}
+
+priv fn median_start(c: larp.platform.Compositor, program: [str], count: u64) -> u64
+    needs { larp.platform.Desktop } {
+    percentile(start_times(c, program, count), 50)
 }
 
 /// Never fails because of them: they may not be installed.
@@ -125,6 +144,7 @@ priv fn compare_starts(old: str, new: str) -> u8
     needs { larp.platform.Desktop }
     fails { std.sys.IoError, larp.platform.StartError } {
     let c = larp.platform.start_compositor()?
+    let exercise = larp.platform.start_exercise()?
     // The first round fills the caches.
     for round in 0..13u64 {
         let best: [u64; 2] = [0, 0]
@@ -138,6 +158,7 @@ priv fn compare_starts(old: str, new: str) -> u8
         }
         if round > 0 { print("${best[0]} ${best[1]}")? }
     }
+    exercise.rest()
     larp.platform.stop_compositor(move c)?
     0
 }

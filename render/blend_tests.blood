@@ -1,0 +1,25 @@
+namespace larp.render
+
+/// Rounded to the nearest, worked out for each colour on its own.
+priv fn exact_mix(text: u32, background: u32, amount: u32) -> u32 {
+    let result: u32 = 0
+    for shift in [0u32, 8, 16] {
+        let sum = (text >> shift & 255) * amount + (background >> shift & 255) * (255 - amount)
+        result = result | (((sum * 2 + 255) / 510) << shift)
+    }
+    result
+}
+
+test "S005 colours stay exact however many pairs take turns" {
+    let blends = new_blends()
+    let mask: Vec<u8> = [i.to_u8() for i in 0..256u64]
+    let line = Vec.filled<u32>(256, 0)
+    // More pairs than there is room for, twice, so that they replace each other.
+    for i in 0..KEPT_BLENDS * 6 {
+        let text = (i % (KEPT_BLENDS * 3) * 0x10f37).to_u32() & 0xffffff
+        let background = text ^ 0x3c5a99
+        let place = find_blend(mut blends, text, background)
+        blend_line(mut line, mask, blends.kept[place])
+        for k in 0..256u64 { assert line[k] == exact_mix(text, background, k.to_u32()) }
+    }
+}
