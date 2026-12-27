@@ -1,13 +1,14 @@
 namespace larp.platform
 
 priv fn open_test_window(c: Compositor) -> Window
-    needs { Native, Wayland, std.sys.Env } fails { WindowError } {
+    needs { Native, Wayland, Keymaps, std.sys.Env } fails { WindowError } {
     let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
     provide { std.sys.Env.Overlay(move patch) } { open_window("test")? }
 }
 
 /// Waits for the next event, at most two seconds.
-priv fn await_event(mut w: Window) -> Option<WindowEvent> needs { Native, Wayland } {
+priv fn await_event(mut w: Window) -> Option<WindowEvent>
+    needs { Native, Wayland, Keymaps, std.sys.Env } {
     let deadline = std.perf.now_ns() + 2000000000
     while std.perf.now_ns() < deadline {
         if w.next_event() is .Some(event) { return .Some(event) }
@@ -23,7 +24,7 @@ priv fn wait_a_bit(mut w: Window) needs { Native, Wayland } {
 }
 
 /// Waits until the next frame can be shown, at most two seconds.
-priv fn await_frame(mut w: Window) -> bool needs { Native, Wayland } {
+priv fn await_frame(mut w: Window) -> bool needs { Native, Wayland, Keymaps, std.sys.Env } {
     let deadline = std.perf.now_ns() + 2000000000
     while std.perf.now_ns() < deadline {
         while w.next_event().is_some() {}
@@ -34,7 +35,7 @@ priv fn await_frame(mut w: Window) -> bool needs { Native, Wayland } {
 }
 
 test "S003 a window opens, shows frames and is told when the next one makes sense" {
-    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
         let c = start_compositor()?
         let w = open_test_window(c)?
         w.set_natural_size(400, 300)
@@ -56,7 +57,7 @@ test "S003 a window opens, shows frames and is told when the next one makes sens
 }
 
 test "S003 the window follows the scale of the display with whole pixels" {
-    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
         let c = start_compositor()?
         let w = open_test_window(c)?
         w.set_natural_size(500, 400)
@@ -100,7 +101,7 @@ test "S003 a buffer catches up with everything it missed" {
 }
 
 test "S003 without Wayland there is a message that says so" {
-    provide { System, Wayland, std.Unsafe, std.sys.Env.Test } {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Env.Test } {
         std.sys.Env.TestControl.set("WAYLAND_DISPLAY", "/no/such/socket")
         let message = try {
             let w = open_window("test")?
@@ -112,13 +113,45 @@ test "S003 without Wayland there is a message that says so" {
 }
 
 test "S003 the button that closes the window is passed on" {
-    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
         let c = start_compositor()?
         let w = open_test_window(c)?
         assert await_event(mut w) is .Some(.Resized)
         // As the compositor sends it: three words, the object and event 1, without arguments.
         for word in [3u64, w.toplevel, 1] { w.words.push(word) }
         assert w.next_event() is .Some(.CloseRequested)
+        w.close()
+        stop_compositor(move c)?
+    }
+}
+
+/// Hands an event of the keyboard to the window, as if the compositor had sent it.
+priv fn keyboard_event(mut w: Window, number: u64, arguments: [u64]) {
+    w.words.push(arguments.len() + 3)
+    w.words.push(w.keyboard_object)
+    w.words.push(number)
+    for a in arguments { w.words.push(a) }
+}
+
+test "S004 losing the focus ends the repetition of a held key" {
+    provide { System, Wayland, Keymaps, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let w = open_test_window(c)?
+        assert await_event(mut w) is .Some(.Resized)
+        while w.next_event().is_some() {}
+        // The layout comes only once the window has asked for the keyboard.
+        let _ = Wayland.wl_display_roundtrip(w.display)
+        while w.next_event().is_some() {}
+        w.prepare_keyboard()
+        assert w.keyboard.keymap != 0
+        // 25 times a second after 600 ms, then the key A.
+        keyboard_event(mut w, 5, [25, 600])
+        keyboard_event(mut w, 3, [1, 0, 30, 1])
+        assert w.next_event() is .Some(.KeyPressed { .. })
+        assert w.next_deadline().is_some()
+        keyboard_event(mut w, 2, [2, 0])
+        assert w.next_event().is_none()
+        assert w.next_deadline().is_none()
         w.close()
         stop_compositor(move c)?
     }

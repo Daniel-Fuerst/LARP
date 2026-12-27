@@ -9,13 +9,17 @@ priv struct CEpollEvent { words: [u32; 3] }
 pub struct Ready {
     /// The window has events.
     pub window: bool = false
-    /// The program printed something, or its terminal is closed.
+    /// The program printed something, takes input again, or its terminal is closed.
     pub output: bool = false
     /// The program ended.
     pub ended: bool = false
 }
 
-pub linear struct Waiter { priv file: i32 }
+pub linear struct Waiter {
+    priv file: i32
+    /// Also waiting until the program takes more input.
+    priv watches_input: bool
+}
 
 priv const ID_WINDOW: u32 = 1
 priv const ID_OUTPUT: u32 = 2
@@ -24,17 +28,30 @@ priv const ID_ENDED: u32 = 3
 pub fn new_waiter(w: Window, s: Shell) -> Waiter needs { System, Wayland } fails { WindowError } {
     try {
         let file = System.epoll_create1(O_CLOEXEC)?
-        add_file(file, w.file(), ID_WINDOW)?
-        add_file(file, s.terminal, ID_OUTPUT)?
-        add_file(file, s.watcher, ID_ENDED)?
-        Waiter { file }
+        watch_file(file, EPOLL_CTL_ADD, w.file(), ID_WINDOW, EPOLLIN)?
+        watch_file(file, EPOLL_CTL_ADD, s.terminal, ID_OUTPUT, EPOLLIN)?
+        watch_file(file, EPOLL_CTL_ADD, s.watcher, ID_ENDED, EPOLLIN)?
+        Waiter { file, watches_input: false }
     } catch {
         e => fail WindowError { message: "cannot wait for events: ${e.message()}" }
     }
 }
 
-priv fn add_file(waiter: i32, file: i32, id: u32) needs { System } fails { std.os.Errno } {
-    let _ = System.epoll_ctl(waiter, EPOLL_CTL_ADD, file, CEpollEvent { words: [1, id, 0] })?
+priv fn watch_file(waiter: i32, action: i32, file: i32, id: u32, events: u32)
+    needs { System } fails { std.os.Errno } {
+    let _ = System.epoll_ctl(waiter, action, file, CEpollEvent { words: [events, id, 0] })?
+}
+
+/// Waits for the program to take input as long as something is unsent. Otherwise that would wake
+/// LARP all the time, because a terminal nearly always takes input.
+pub fn Waiter.follow_input(mut waiter: Waiter, s: Shell) needs { System } {
+    let wanted = s.has_unsent()
+    if wanted == waiter.watches_input { return }
+    let events = if wanted { EPOLLIN | EPOLLOUT } else { EPOLLIN }
+    waiter.watches_input = try {
+        watch_file(waiter.file, EPOLL_CTL_MOD, s.terminal, ID_OUTPUT, events)?
+        wanted
+    } catch { std.os.Errno { .. } => !wanted }
 }
 
 /// Waits until something happens or the time is over. A negative time waits without end.
@@ -56,6 +73,6 @@ pub fn Waiter.wait(waiter: Waiter, milliseconds: i32) -> Ready needs { System } 
 }
 
 pub fn Waiter.close(move w: Waiter) needs { System } {
-    let Waiter { file } = move w
+    let Waiter { file, .. } = move w
     let _ = System.close(file)
 }

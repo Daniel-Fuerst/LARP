@@ -39,7 +39,7 @@ pub fn start_compositor() -> Compositor
         let nothing = [CPoll { file: -1, events: 0, results: 0 }]
         let _ = System.poll(mut nothing, 1, 10)
     }
-    let Shell { terminal, process: number, watcher } = move process
+    let Shell { terminal, process: number, watcher, .. } = move process
     Compositor { terminal, process: number, watcher, folder, socket }
 }
 
@@ -62,7 +62,50 @@ pub fn change_scale(c: Compositor, scale: str) -> bool needs { Native, std.sys.E
 
 pub fn stop_compositor(move c: Compositor) needs { Native, std.sys.Fs } fails { std.sys.IoError } {
     let Compositor { terminal, process, watcher, folder, .. } = move c
-    let shell = Shell { terminal, process, watcher }
+    let shell = Shell { terminal, process, watcher, unsent: [], sent: 0 }
     shell.close()
     std.sys.Fs.remove_tree(folder)?
+}
+
+/// Presses keys and moves the mouse, as if a person sat at the compositor.
+@derive(Copy)
+pub struct Hands { priv display: u64, priv input: u64 }
+
+priv const FAKE_INPUT_AUTHENTICATE: u32 = 0
+priv const FAKE_INPUT_KEY: u32 = 10
+
+pub fn lend_hands(c: Compositor) -> Option<Hands> needs { Native, Wayland } {
+    let display: u64 = 0
+    provide { std.mem.Arena } {
+        let path = std.ffi.CStr.from_str(c.socket) ?? c""
+        display = Wayland.wl_display_connect(path.as_ptr())
+    }
+    if display == 0 { return .None }
+    let queue = new_queue()
+    let registry = create_version(display, DISPLAY_GET_REGISTRY, .Registry, 1, [0], queue)
+    let _ = Wayland.wl_display_roundtrip(display)
+    let words: Vec<u64> = []
+    move_events(queue, mut words)
+    let start: u64 = 0
+    while start < words.len() {
+        let e = RawEvent { object: words[start + 1], number: words[start + 2].to_u32(), start }
+        start = start + words[start]
+        if e.object != registry || text_argument(words, e, 1) != "org_kde_kwin_fake_input" { continue }
+        let input = bind(registry, words, e, .FakeInput, 4, queue)
+        send(input, FAKE_INPUT_AUTHENTICATE, [c"larp".as_ptr(), c"tests".as_ptr()])
+        let _ = Wayland.wl_display_roundtrip(display)
+        return .Some(Hands { display, input })
+    }
+    .None
+}
+
+/// Presses or lets go of a key, by its number in the kernel.
+pub fn Hands.key(h: Hands, code: u32, is_down: bool) needs { Wayland } {
+    send(h.input, FAKE_INPUT_KEY, [code.to_u64(), if is_down { 1 } else { 0 }])
+    let _ = Wayland.wl_display_flush(h.display)
+}
+
+pub fn Hands.tap(h: Hands, code: u32) needs { Wayland } {
+    h.key(code, true)
+    h.key(code, false)
 }

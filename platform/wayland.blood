@@ -29,7 +29,7 @@ pub extern service Wayland {
 priv enum Interface {
     Registry, Compositor, Surface, Shm, ShmPool, Buffer, Callback, Seat, WmBase, XdgSurface
     Toplevel, Viewporter, Viewport, FractionalScaleManager, FractionalScale, DecorationManager
-    Decoration
+    Decoration, Keyboard, FakeInput
 }
 
 priv fn interface_number(i: Interface) -> i32 {
@@ -37,7 +37,7 @@ priv fn interface_number(i: Interface) -> i32 {
         .Registry => 0, .Compositor => 1, .Surface => 2, .Shm => 3, .ShmPool => 4, .Buffer => 5
         .Callback => 6, .Seat => 7, .WmBase => 8, .XdgSurface => 9, .Toplevel => 10
         .Viewporter => 11, .Viewport => 12, .FractionalScaleManager => 13, .FractionalScale => 14
-        .DecorationManager => 15, .Decoration => 16
+        .DecorationManager => 15, .Decoration => 16, .Keyboard => 17, .FakeInput => 18
     }
 }
 
@@ -69,6 +69,9 @@ priv const FRACTIONAL_SCALE_GET: u32 = 1
 priv const DECORATION_MANAGER_GET: u32 = 1
 priv const DECORATION_SET_MODE: u32 = 1
 priv const DECORATION_BY_COMPOSITOR: u64 = 2
+priv const SEAT_GET_KEYBOARD: u32 = 1
+priv const SEAT_HAS_KEYBOARD: u64 = 2
+priv const KEYBOARD_RELEASE: u32 = 0
 
 /// Sends a request that creates nothing.
 priv fn send(object: u64, request: u32, arguments: [u64]) needs { Wayland } {
@@ -103,3 +106,14 @@ priv fn destroy(object: u64, request: u32) needs { Wayland } {
 
 /// A signed number as an argument.
 priv fn signed(n: i32) -> u64 { n.to_u32().to_u64() }
+
+/// Binds a service that the registry announced, in the newest version that both sides know.
+priv fn bind(
+    registry: u64, words: [u64], announced: RawEvent, kind: Interface, newest: u32, queue: u64
+) -> u64 needs { Wayland } {
+    let version = std.num.min(number_argument(words, announced, 2).to_u32(), newest)
+    let number = object_argument(words, announced, 0) & 0xffffffff
+    let name = Wayland.interface_name(interface_number(kind))
+    let arguments = [number, name, version.to_u64(), 0]
+    create_version(registry, REGISTRY_BIND, kind, version, arguments, queue)
+}

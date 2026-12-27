@@ -1,0 +1,94 @@
+namespace larp.platform
+
+/// A keyboard with a fixed layout, independent of the desktop.
+priv fn test_keyboard(layout: std.ffi.CStr) -> Keyboard needs { Keymaps } {
+    let k = no_keyboard()
+    k.context = Keymaps.xkb_context_new(0)
+    // Rules, model, layout, variant, options.
+    let names = [c"evdev".as_ptr(), c"pc105".as_ptr(), layout.as_ptr(), 0, 0]
+    use_keymap(mut k, Keymaps.xkb_keymap_new_from_names(k.context, names, 0))
+    k
+}
+
+priv fn character(press: Option<larp.core.KeyPress>) -> u32 {
+    if press is .Some(p) && p.key == .Character { p.character } else { 0 }
+}
+
+// Numbers of keys in the kernel, and of the modifiers in every common layout.
+priv const KEY_E: u32 = 18
+priv const KEY_Q: u32 = 16
+priv const KEY_C: u32 = 46
+priv const KEY_APOSTROPHE: u32 = 40
+priv const KEY_EQUAL: u32 = 13
+priv const KEY_UP: u32 = 103
+priv const KEY_LEFT_SHIFT: u32 = 42
+priv const MASK_SHIFT: u32 = 1
+priv const MASK_CTRL: u32 = 4
+priv const MASK_ALT: u32 = 8
+priv const MASK_LOGO: u32 = 64
+priv const MASK_ALT_GR: u32 = 128
+
+test "S004 a German layout types umlauts and AltGr characters" {
+    provide { System, Keymaps, std.Unsafe, std.sys.Env.Test } {
+        let k = test_keyboard(c"de")
+        assert character(read_key(mut k, KEY_APOSTROPHE)) == 0xe4
+        set_modifiers(k, MASK_SHIFT, 0, 0, 0)
+        assert character(read_key(mut k, KEY_APOSTROPHE)) == 0xc4
+        set_modifiers(k, MASK_ALT_GR, 0, 0, 0)
+        assert character(read_key(mut k, KEY_Q)) == 0x40
+        assert character(read_key(mut k, KEY_E)) == 0x20ac
+        // AltGr is not Alt: the program would get an escape character in front.
+        assert read_key(mut k, KEY_Q) is .Some(press) && !press.modifiers.alt
+    }
+}
+
+test "S004 a dead key and a letter give one character" {
+    provide { System, Keymaps, std.Unsafe, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("LANG", "de_AT.UTF-8")
+        let k = test_keyboard(c"de")
+        assert read_key(mut k, KEY_EQUAL).is_none()
+        assert character(read_key(mut k, KEY_E)) == 0xe9
+        assert character(read_key(mut k, KEY_E)) == 0x65
+        // Shift between the two does not disturb them.
+        assert read_key(mut k, KEY_EQUAL).is_none()
+        assert read_key(mut k, KEY_LEFT_SHIFT).is_none()
+        set_modifiers(k, MASK_SHIFT, 0, 0, 0)
+        assert character(read_key(mut k, KEY_E)) == 0xc9
+    }
+}
+
+test "S004 keys come with their modifiers" {
+    provide { System, Keymaps, std.Unsafe, std.sys.Env.Test } {
+        let k = test_keyboard(c"us")
+        assert read_key(mut k, KEY_UP) == Option.Some(larp.core.KeyPress { key: .Up })
+        set_modifiers(k, MASK_CTRL | MASK_ALT, 0, 0, 0)
+        let modifiers = larp.core.Modifiers { ctrl: true, alt: true }
+        assert read_key(mut k, KEY_UP) == Option.Some(larp.core.KeyPress { key: .Up, modifiers })
+        let press = larp.core.KeyPress { key: .Character, character: 0x63, modifiers }
+        assert read_key(mut k, KEY_C) == Option.Some(press)
+        assert read_key(mut k, KEY_LEFT_SHIFT).is_none()
+        set_modifiers(k, MASK_LOGO, 0, 0, 0)
+        assert read_key(mut k, KEY_C).is_none()
+    }
+}
+
+test "S004 a held key repeats after the delay until it is let go" {
+    let r = Repeat {}
+    hold(mut r, 5, 0)
+    assert r.held.is_none()
+    // 25 times a second after 600 ms.
+    set_repeat(mut r, 25, 600)
+    let ms: u64 = 1000000
+    hold(mut r, 5, 0)
+    assert take_repetition(mut r, 599 * ms).is_none()
+    assert take_repetition(mut r, 600 * ms) is .Some(5)
+    assert take_repetition(mut r, 639 * ms).is_none()
+    assert take_repetition(mut r, 640 * ms) is .Some(5)
+    // After a long pause there is one repetition, not many.
+    assert take_repetition(mut r, 2000 * ms) is .Some(5)
+    assert take_repetition(mut r, 2001 * ms).is_none()
+    let_go(mut r, 7)
+    assert r.held.is_some()
+    let_go(mut r, 5)
+    assert take_repetition(mut r, 9000 * ms).is_none()
+}

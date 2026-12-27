@@ -89,6 +89,24 @@ priv fn reserve_words(mut q: CQueue, needed: u64) needs { System } {
     q.capacity = capacity
 }
 
+/// An empty queue in C memory. It lives as long as the program.
+priv fn new_queue() -> u64 needs { Native } {
+    let queue = System.realloc(0, 24)
+    let empty: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(queue)
+    empty.write(CQueue { words: 0, capacity: 0, used: 0 })
+    queue
+}
+
+/// Appends all events to `words` and empties the queue.
+priv fn move_events(queue: u64, mut words: Vec<u64>) needs { Native } {
+    let at: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(queue)
+    let q = at.read()
+    let from: std.ffi.Ptr<u64> = std.ffi.Ptr.from_raw(q.words)
+    for i in 0..q.used { words.push(from.read_at(i)) }
+    q.used = 0
+    at.write(q)
+}
+
 /// One event, taken out of the queue. Its data stay in the buffer they were copied to.
 @derive(Copy)
 priv struct RawEvent { object: u64, number: u32, start: u64 }

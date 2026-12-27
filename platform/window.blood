@@ -7,6 +7,8 @@ pub enum WindowEvent {
     Resized
     /// The user wants to close the window.
     CloseRequested
+    /// A key was pressed or repeats itself.
+    KeyPressed { press: larp.core.KeyPress }
     /// The connection to the compositor is gone.
     Lost
 }
@@ -48,6 +50,13 @@ pub linear struct Window {
     /// What the last frame was shown with: logical width and height.
     priv shown: (u64, u64)
     priv is_configured: bool
+
+    priv keyboard_object: u64
+    priv keyboard: Keyboard
+    /// A layout that has not been read yet: file and size. Reading it takes longer than the first
+    /// frame may wait.
+    priv keymap: Option<(i32, u64)>
+    priv repeat: Repeat
 }
 
 /// The services of the compositor. Zero for what it does not offer.
@@ -59,12 +68,13 @@ priv struct Globals {
     viewporter: u64 = 0
     fractional_scales: u64 = 0
     decorations: u64 = 0
+    seat: u64 = 0
 }
 
 /// Connects to the compositor of this session and asks for a window. It appears with the first
 /// `show`.
 pub fn open_window(title: str) -> Window
-    needs { Native, Wayland, std.sys.Env } fails { WindowError } {
+    needs { Native, Wayland, Keymaps, std.sys.Env } fails { WindowError } {
     let display: u64 = 0
     provide { std.mem.Arena } {
         // Without a name, the library looks for a connection it inherited or the usual name.
@@ -75,15 +85,14 @@ pub fn open_window(title: str) -> Window
     if display == 0 {
         fail WindowError { message: "no Wayland display. LARP needs a Wayland session" }
     }
-    let queue = System.realloc(0, 24)
-    let empty: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(queue)
-    empty.write(CQueue { words: 0, capacity: 0, used: 0 })
+    let queue = new_queue()
     let registry = create_version(display, DISPLAY_GET_REGISTRY, .Registry, 1, [0], queue)
     let w = Window {
         display, queue, words: [], position: 0, registry, globals: Globals {}, surface: 0
         xdg_surface: 0, toplevel: 0, viewport: 0, fractional_scale: 0, frame: 0, buffers: []
         asked_width: 0, asked_height: 0, natural_width: 640, natural_height: 480, scale: SCALE_ONE
         serial: .None, shown: (0, 0), is_configured: false
+        keyboard_object: 0, keyboard: no_keyboard(), keymap: .None, repeat: Repeat {}
     }
     let _ = Wayland.wl_display_roundtrip(display)
     while w.next_event().is_some() {}
@@ -251,26 +260,23 @@ pub fn Window.finish_wait(mut w: Window, is_readable: bool) needs { Native, Wayl
 
 /// Copies the events out of C memory, so that everything after this is ordinary code.
 priv fn take_events(mut w: Window) needs { Native } {
-    let at: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(w.queue)
-    let q = at.read()
     if w.position == w.words.len() {
         w.words.clear()
         w.position = 0
     }
-    let words: std.ffi.Ptr<u64> = std.ffi.Ptr.from_raw(q.words)
-    for i in 0..q.used { w.words.push(words.read_at(i)) }
-    q.used = 0
-    at.write(q)
+    move_events(w.queue, mut w.words)
 }
 
 /// The next event that matters outside. Everything else is dealt with here.
-pub fn Window.next_event(mut w: Window) -> Option<WindowEvent> needs { Native, Wayland } {
+pub fn Window.next_event(mut w: Window) -> Option<WindowEvent>
+    needs { Native, Wayland, Keymaps, std.sys.Env } {
     loop {
         if w.position >= w.words.len() {
             take_events(mut w)
             if w.position >= w.words.len() {
-                let is_lost = Wayland.wl_display_get_error(w.display) != 0
-                return if is_lost { .Some(.Lost) } else { .None }
+                if Wayland.wl_display_get_error(w.display) != 0 { return .Some(.Lost) }
+                // Only now, so that letting go of the key counts first.
+                return repeat_key(mut w)
             }
         }
         let start = w.position
@@ -280,7 +286,8 @@ pub fn Window.next_event(mut w: Window) -> Option<WindowEvent> needs { Native, W
     }
 }
 
-priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs { Wayland } {
+priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent>
+    needs { Native, Wayland, Keymaps, std.sys.Env } {
     if e.object == w.registry {
         if e.number == 0 { bind_global(mut w, e) }
         return .None
@@ -294,6 +301,11 @@ priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs { 
         send(w.globals.wm_base, WM_BASE_PONG, [object_argument(w.words, e, 0) & 0xffffffff])
         return .None
     }
+    if e.object == w.globals.seat {
+        if e.number == 0 { use_devices(mut w, object_argument(w.words, e, 0)) }
+        return .None
+    }
+    if e.object == w.keyboard_object { return handle_keyboard(mut w, e) }
     if e.object == w.toplevel { return handle_toplevel(mut w, e) }
     if e.object == w.xdg_surface { return handle_configure(mut w, e) }
     if e.object == w.fractional_scale {
@@ -349,26 +361,97 @@ priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
     let name = text_argument(w.words, e, 1)
     let g = w.globals
     if name == "wl_compositor" {
-        g.compositor = bind(w, e, .Compositor, 6)
+        g.compositor = bind(w.registry, w.words, e, .Compositor, 6, w.queue)
     } else if name == "wl_shm" {
-        g.shm = bind(w, e, .Shm, 1)
+        g.shm = bind(w.registry, w.words, e, .Shm, 1, w.queue)
     } else if name == "xdg_wm_base" {
-        g.wm_base = bind(w, e, .WmBase, 2)
+        g.wm_base = bind(w.registry, w.words, e, .WmBase, 2, w.queue)
     } else if name == "wp_viewporter" {
-        g.viewporter = bind(w, e, .Viewporter, 1)
+        g.viewporter = bind(w.registry, w.words, e, .Viewporter, 1, w.queue)
     } else if name == "wp_fractional_scale_manager_v1" {
-        g.fractional_scales = bind(w, e, .FractionalScaleManager, 1)
+        g.fractional_scales = bind(w.registry, w.words, e, .FractionalScaleManager, 1, w.queue)
     } else if name == "zxdg_decoration_manager_v1" {
-        g.decorations = bind(w, e, .DecorationManager, 1)
+        g.decorations = bind(w.registry, w.words, e, .DecorationManager, 1, w.queue)
+    } else if name == "wl_seat" && g.seat == 0 {
+        g.seat = bind(w.registry, w.words, e, .Seat, 8, w.queue)
     }
     w.globals = g
 }
 
-/// Binds a service in the newest version that both sides know.
-priv fn bind(w: Window, e: RawEvent, kind: Interface, newest: u32) -> u64 needs { Wayland } {
-    let offered = number_argument(w.words, e, 2).to_u32()
-    let version = std.num.min(offered, newest)
-    let number = object_argument(w.words, e, 0) & 0xffffffff
-    let arguments = [number, Wayland.interface_name(interface_number(kind)), version.to_u64(), 0]
-    create_version(w.registry, REGISTRY_BIND, kind, version, arguments, w.queue)
+// The keyboard
+
+priv fn use_devices(mut w: Window, capabilities: u64) needs { Wayland } {
+    let has_keyboard = capabilities & SEAT_HAS_KEYBOARD != 0
+    if has_keyboard && w.keyboard_object == 0 {
+        w.keyboard_object = create(w.globals.seat, SEAT_GET_KEYBOARD, .Keyboard, [0], w.queue)
+    } else if !has_keyboard && w.keyboard_object != 0 {
+        destroy(w.keyboard_object, KEYBOARD_RELEASE)
+        w.keyboard_object = 0
+        w.repeat.held = .None
+    }
+}
+
+/// Reads the layout if that is still to be done. To be called when there is time, which saves the
+/// first key from waiting for it.
+pub fn Window.prepare_keyboard(mut w: Window) needs { System, Keymaps } {
+    if w.keymap is .Some(keymap) {
+        w.keymap = .None
+        load_keymap(mut w.keyboard, keymap.0, keymap.1)
+    }
+}
+
+priv fn handle_keyboard(mut w: Window, e: RawEvent) -> Option<WindowEvent>
+    needs { Native, Keymaps, std.sys.Env } {
+    match e.number {
+        // Keymap: format, file, size.
+        0 => {
+            if w.keymap is .Some(old) { let _ = System.close(old.0) }
+            let size = object_argument(w.words, e, 2) & 0xffffffff
+            w.keymap = .Some((number_argument(w.words, e, 1), size))
+            // Only the first layout may wait. A new one has to apply to the next key.
+            if w.keyboard.keymap != 0 { w.prepare_keyboard() }
+        }
+        // The focus is gone, and with it the news about keys.
+        2 => w.repeat.held = .None
+        // Key: serial, time, key, state.
+        3 => {
+            let code = number_argument(w.words, e, 2).to_u32()
+            if number_argument(w.words, e, 3) == 0 {
+                let_go(mut w.repeat, code)
+                return .None
+            }
+            w.prepare_keyboard()
+            let press = read_key(mut w.keyboard, code)
+            // Shift and its like do not repeat, but they end the repetition of a letter no more than
+            // letting go of another key would.
+            if repeats(w.keyboard, code) { hold(mut w.repeat, code, std.perf.now_ns()) }
+            if press is .Some(p) { return .Some(.KeyPressed { press: p }) }
+        }
+        // Modifiers: serial, pressed, latched, locked, layout.
+        4 => {
+            w.prepare_keyboard()
+            set_modifiers(
+                w.keyboard, number_argument(w.words, e, 1).to_u32()
+                number_argument(w.words, e, 2).to_u32(), number_argument(w.words, e, 3).to_u32()
+                number_argument(w.words, e, 4).to_u32()
+            )
+        }
+        5 => {
+            let rate = number_argument(w.words, e, 0)
+            set_repeat(mut w.repeat, rate, number_argument(w.words, e, 1))
+        }
+        _ => {}
+    }
+    .None
+}
+
+priv fn repeat_key(mut w: Window) -> Option<WindowEvent>
+    needs { Native, Keymaps, std.sys.Env } {
+    let .Some(code) = take_repetition(mut w.repeat, std.perf.now_ns()) else { return .None }
+    if read_key(mut w.keyboard, code) is .Some(press) { .Some(.KeyPressed { press }) } else { .None }
+}
+
+/// When the window needs a turn again even if nothing happens, in the time of `now_ns`.
+pub fn Window.next_deadline(w: Window) -> Option<u64> {
+    if w.repeat.held is .Some(held) { .Some(held.next) } else { .None }
 }

@@ -4,7 +4,8 @@
 extern const struct wl_interface xdg_wm_base_interface, xdg_surface_interface,
     xdg_toplevel_interface, wp_viewporter_interface, wp_viewport_interface,
     wp_fractional_scale_manager_v1_interface, wp_fractional_scale_v1_interface,
-    zxdg_decoration_manager_v1_interface, zxdg_toplevel_decoration_v1_interface;
+    zxdg_decoration_manager_v1_interface, zxdg_toplevel_decoration_v1_interface,
+    org_kde_kwin_fake_input_interface;
 
 /* The order is that of `Interface` in wayland.blood. */
 static const struct wl_interface *const interfaces[] = {
@@ -13,7 +14,8 @@ static const struct wl_interface *const interfaces[] = {
     &xdg_wm_base_interface, &xdg_surface_interface, &xdg_toplevel_interface,
     &wp_viewporter_interface, &wp_viewport_interface, &wp_fractional_scale_manager_v1_interface,
     &wp_fractional_scale_v1_interface, &zxdg_decoration_manager_v1_interface,
-    &zxdg_toplevel_decoration_v1_interface,
+    &zxdg_toplevel_decoration_v1_interface, &wl_keyboard_interface,
+    &org_kde_kwin_fake_input_interface,
 };
 
 const void *larp_interface(int number) { return interfaces[number]; }

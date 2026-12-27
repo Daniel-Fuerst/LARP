@@ -71,3 +71,66 @@ test "S003 an idle window draws nothing" {
         larp.platform.stop_compositor(move c)?
     }
 }
+
+// Numbers of keys in the kernel.
+priv const KEY_A: u32 = 30
+priv const KEY_C: u32 = 46
+priv const KEY_ENTER: u32 = 28
+priv const KEY_LEFT_CTRL: u32 = 29
+
+test "S004 what is typed reaches the program and comes back to the screen" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "read x; echo got $$x; sleep 5"])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        if hands is .Some(h) {
+            for key in [KEY_A, KEY_C, KEY_ENTER] { h.tap(key) }
+        }
+        assert run_for(mut s, 300).is_none()
+        assert row_text(s.terminal, 0) == "ac"
+        assert row_text(s.terminal, 1) == "got ac"
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}
+
+test "S004 a held key repeats and stops when it is let go" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["cat"])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        if hands is .Some(h) { h.key(KEY_A, true) }
+        // KWin starts to repeat after 600 ms, 25 times a second, unless the user set it otherwise.
+        assert run_for(mut s, 1100).is_none()
+        if hands is .Some(h) { h.key(KEY_A, false) }
+        assert run_for(mut s, 100).is_none()
+        let count = row_text(s.terminal, 0).len()
+        assert count > 5 && count < 20
+        assert run_for(mut s, 300).is_none()
+        assert row_text(s.terminal, 0).len() == count
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}
+
+test "S004 Ctrl+C reaches a program that prints without pause" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["yes"])?
+        let hands = larp.platform.lend_hands(c)
+        assert run_for(mut s, 300).is_none()
+        let before = std.perf.now_ns()
+        if hands is .Some(h) {
+            h.key(KEY_LEFT_CTRL, true)
+            h.tap(KEY_C)
+            h.key(KEY_LEFT_CTRL, false)
+        }
+        // 128 and the number of the interrupt signal.
+        assert run_for(mut s, 3000) is .Some(130)
+        assert std.perf.now_ns() - before < 200000000
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}

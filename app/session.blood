@@ -18,8 +18,9 @@ priv linear struct Session {
     padding: u64
     terminal: larp.core.Terminal
     painter: larp.render.Painter
-    /// Buffers that every turn uses again: output, one image, changed lines.
+    /// Buffers that every turn uses again: output, input, one image, changed lines.
     output: Vec<u8>
+    input: std.bytes.Bytes
     mask: Vec<u8>
     bands: Vec<larp.platform.Band>
     /// Frames shown so far.
@@ -85,7 +86,7 @@ priv fn open_session(
     shell.resize(size_of(layout))
     Session {
         shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
-        output: Vec.filled<u8>(PORTION, 0), mask: [], bands: [], frames: 0
+        output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: [], frames: 0
     }
 }
 
@@ -152,14 +153,33 @@ priv fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
         match event {
             .CloseRequested | .Lost => return .Some(0)
             .Resized => adapt_to_window(mut s)
+            .KeyPressed { press } => {
+                s.input.clear()
+                s.terminal.encode_key(press, mut s.input)
+                let _ = s.shell.send(s.input)
+            }
         }
     }
+    s.shell.send_rest()
     let has_more = read_output(mut s)
     if s.window.can_show() { show_frame(mut s) }
+    if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
+    s.waiter.follow_input(s.shell)
     let is_waiting = s.window.prepare_wait()
-    let ready = s.waiter.wait(if has_more || !is_waiting { 0 } else { longest_wait })
+    let time = if has_more || !is_waiting { 0 } else { time_to_wait(s.window, longest_wait) }
+    let ready = s.waiter.wait(time)
     if is_waiting { s.window.finish_wait(ready.window) }
     if ready.ended { .Some(s.shell.exit_status() ?? 0) } else { .None }
+}
+
+/// Milliseconds until something is due, at most `longest`, which may be negative for no limit.
+priv fn time_to_wait(window: larp.platform.Window, longest: i32) -> i32 {
+    let .Some(deadline) = window.next_deadline() else { return longest }
+    let now = std.perf.now_ns()
+    // Rounded up, or LARP would wake up just before the time and find nothing to do.
+    let rest = if deadline > now { (deadline - now + 999999) / 1000000 } else { 0 }
+    let time = std.num.min(rest, 60000).to_i32()
+    if longest < 0 { time } else { std.num.min(time, longest) }
 }
 
 /// Reads one portion. True if there may be more.

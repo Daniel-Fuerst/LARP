@@ -25,7 +25,13 @@ pub linear struct Shell {
     priv process: i32
     /// Becomes readable when the program has ended.
     priv watcher: i32
+    /// What the program has not taken yet, and how much of it has been sent.
+    priv unsent: Vec<u8>
+    priv sent: u64
 }
+
+/// A program that does not read can hold up this many bytes. What comes after that is lost.
+pub const MAX_UNSENT: u64 = 1048576
 
 /// The user's shell: `$SHELL`, or what the user database says.
 pub fn default_shell() -> str needs { Native, std.sys.Env } {
@@ -57,7 +63,7 @@ pub fn start_command(command: [str], size: Size) -> Shell
             fail StartError { message: "cannot watch ${command[0]}: ${e.message()}" }
         }
     }
-    Shell { terminal, process, watcher }
+    Shell { terminal, process, watcher, unsent: [], sent: 0 }
 }
 
 priv fn open_terminal(size: Size) -> i32 needs { Native } fails { std.os.Errno } {
@@ -164,9 +170,31 @@ pub fn Shell.read(s: Shell, mut buffer: [u8]) -> Portion needs { Native } {
     }
 }
 
-/// Writes as much as the terminal takes and gives the number of bytes.
-pub fn Shell.write(s: Shell, bytes: [u8]) -> u64 needs { Native } {
-    try { System.write(s.terminal, bytes)?.to_u64() } catch { std.os.Errno { .. } => 0 }
+/// Sends bytes to the program, now or as soon as it takes them. All or nothing: false if too much is
+/// waiting already.
+pub fn Shell.send(mut s: Shell, bytes: [u8]) -> bool needs { System } {
+    if s.unsent.len() - s.sent + bytes.len() > MAX_UNSENT { return false }
+    let done = if s.has_unsent() { 0 } else { write_some(s.terminal, bytes) }
+    for b in bytes[done..bytes.len()] { s.unsent.push(b) }
+    true
+}
+
+/// Bytes are waiting for the program to take them.
+pub fn Shell.has_unsent(s: Shell) -> bool { s.sent < s.unsent.len() }
+
+/// Sends what is waiting, as far as the program takes it.
+pub fn Shell.send_rest(mut s: Shell) needs { System } {
+    if !s.has_unsent() { return }
+    s.sent = s.sent + write_some(s.terminal, s.unsent[s.sent..s.unsent.len()])
+    if !s.has_unsent() {
+        s.unsent.clear()
+        s.sent = 0
+    }
+}
+
+priv fn write_some(terminal: i32, bytes: [u8]) -> u64 needs { System } {
+    if bytes.is_empty() { return 0 }
+    try { System.write(terminal, bytes)?.to_u64() } catch { std.os.Errno { .. } => 0 }
 }
 
 pub fn Shell.resize(s: Shell, size: Size) needs { Native } { set_size(s.terminal, size) }
@@ -203,7 +231,7 @@ pub fn Shell.process_number(s: Shell) -> i32 { s.process }
 
 /// Closes the terminal, which tells every program in it, and gives the process back.
 pub fn Shell.close(move s: Shell) needs { Native } {
-    let Shell { terminal, process, watcher } = move s
+    let Shell { terminal, process, watcher, .. } = move s
     let _ = System.close(terminal)
     if process != 0 {
         let _ = try { System.kill(process, SIGHUP)? } catch { std.os.Errno { .. } => 0 }
