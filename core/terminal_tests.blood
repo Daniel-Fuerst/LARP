@@ -15,30 +15,11 @@ priv fn text_of_screen(t: Terminal) -> str {
         for column in 0..t.columns() {
             let cell = t.cell(row, column)
             if cell.is_tail() { continue }
-            push_character(mut line, cell.character())
+            push_utf8(mut line, cell.character())
         }
         out.push((line.to_str() ?? "?").trim_end())
     }
     out
-}
-
-priv fn push_character(mut out: std.bytes.Bytes, c: u32) {
-    if c < 0x80 {
-        out.push_byte(c.to_u8())
-        return
-    }
-    if c < 0x800 {
-        out.push_byte((0xc0 | (c >> 6)).to_u8())
-    } else {
-        if c < 0x10000 {
-            out.push_byte((0xe0 | (c >> 12)).to_u8())
-        } else {
-            out.push_byte((0xf0 | (c >> 18)).to_u8())
-            out.push_byte((0x80 | ((c >> 12) & 0x3f)).to_u8())
-        }
-        out.push_byte((0x80 | ((c >> 6) & 0x3f)).to_u8())
-    }
-    out.push_byte((0x80 | (c & 0x3f)).to_u8())
 }
 
 priv fn assert_screen(t: Terminal, expected: str, row: u64, column: u64)

@@ -49,6 +49,8 @@ pub struct Terminal {
     priv inserts: bool
     priv feeds_new_line: bool
     priv shows_cursor: bool
+    /// Cursor keys start with `ESC O` instead of `ESC [`.
+    priv sends_cursor_keys: bool
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -70,6 +72,7 @@ pub fn Terminal.new(columns: u64, rows: u64) -> Terminal {
         blank: .None, cursor: home.cursor, saved: home, hidden_saved: home, top: 0, bottom: h
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
+        sends_cursor_keys: false
     }
     set_default_tab_stops(mut t)
     t

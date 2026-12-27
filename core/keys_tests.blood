@@ -1,0 +1,108 @@
+namespace larp.core
+
+priv const SHIFT: Modifiers = Modifiers { shift: true }
+priv const ALT: Modifiers = Modifiers { alt: true }
+priv const CTRL: Modifiers = Modifiers { ctrl: true }
+
+/// What a key sends, with `^` for the escape character.
+priv fn sent(t: Terminal, press: KeyPress) -> str {
+    let out = std.bytes.Bytes.new()
+    t.encode_key(press, mut out)
+    (out.to_str() ?? "not UTF-8").replace("\u{1b}", "^")
+}
+
+priv fn typed(t: Terminal, c: u32, modifiers: Modifiers) -> str {
+    sent(t, KeyPress { key: .Character, character: c, modifiers })
+}
+
+test "S004 characters are sent as UTF-8" {
+    let t = Terminal.new(10, 2)
+    for (c, expected) in [
+        (0x61u32, "a"), (0xe4u32, "ä"), (0x40u32, "@"), (0x20acu32, "€"), (0x1f600u32, "😀")
+    ] { assert typed(t, c, Modifiers {}) == expected }
+    assert typed(t, 0, Modifiers {}) == ""
+    assert typed(t, 0xe4, ALT) == "^ä"
+}
+
+test "S004 Ctrl sends control characters" {
+    let t = Terminal.new(10, 2)
+    let characters: str = "cdzrC @[\\]_/3781"
+    let expected: str =
+        "\u{3}\u{4}\u{1a}\u{12}\u{3}\u{0}\u{0}^\u{1c}\u{1d}\u{1f}\u{1f}^\u{1f}\u{7f}1"
+    for i in 0..characters.len() {
+        assert typed(t, characters.byte(i).to_u32(), CTRL) == expected[i..i + 1]
+    }
+    assert typed(t, 0x63, Modifiers { ctrl: true, alt: true }) == "^\u{3}"
+}
+
+test "S004 special keys send what xterm sends" {
+    let t = Terminal.new(10, 2)
+    let both = Modifiers { shift: true, ctrl: true }
+    // Key, then alone, with Shift, with Alt, with Ctrl, with Shift and Ctrl.
+    for (key, plain, shift, alt, ctrl, shift_ctrl) in [
+        (Key.Up, "^[A", "^[1;2A", "^[1;3A", "^[1;5A", "^[1;6A")
+        (Key.Down, "^[B", "^[1;2B", "^[1;3B", "^[1;5B", "^[1;6B")
+        (Key.Right, "^[C", "^[1;2C", "^[1;3C", "^[1;5C", "^[1;6C")
+        (Key.Left, "^[D", "^[1;2D", "^[1;3D", "^[1;5D", "^[1;6D")
+        (Key.Home, "^[H", "^[1;2H", "^[1;3H", "^[1;5H", "^[1;6H")
+        (Key.End, "^[F", "^[1;2F", "^[1;3F", "^[1;5F", "^[1;6F")
+        (Key.Insert, "^[2~", "^[2;2~", "^[2;3~", "^[2;5~", "^[2;6~")
+        (Key.Delete, "^[3~", "^[3;2~", "^[3;3~", "^[3;5~", "^[3;6~")
+        (Key.PageUp, "^[5~", "^[5;2~", "^[5;3~", "^[5;5~", "^[5;6~")
+        (Key.PageDown, "^[6~", "^[6;2~", "^[6;3~", "^[6;5~", "^[6;6~")
+        (Key.Enter, "\r", "\r", "^\r", "\r", "\r")
+        (Key.Tab, "\t", "^[Z", "^\t", "\t", "^[Z")
+        (Key.Backspace, "\u{7f}", "\u{7f}", "^\u{7f}", "\u{8}", "\u{8}")
+        (Key.Escape, "^", "^", "^^", "^", "^")
+    ] {
+        assert sent(t, KeyPress { key }) == plain
+        assert sent(t, KeyPress { key, modifiers: SHIFT }) == shift
+        assert sent(t, KeyPress { key, modifiers: ALT }) == alt
+        assert sent(t, KeyPress { key, modifiers: CTRL }) == ctrl
+        assert sent(t, KeyPress { key, modifiers: both }) == shift_ctrl
+    }
+}
+
+test "S004 function keys send what xterm sends" {
+    let t = Terminal.new(10, 2)
+    let expected = [
+        ("^OP", "^[1;5P"), ("^OQ", "^[1;5Q"), ("^OR", "^[1;5R"), ("^OS", "^[1;5S")
+        ("^[15~", "^[15;5~"), ("^[17~", "^[17;5~"), ("^[18~", "^[18;5~"), ("^[19~", "^[19;5~")
+        ("^[20~", "^[20;5~"), ("^[21~", "^[21;5~"), ("^[23~", "^[23;5~"), ("^[24~", "^[24;5~")
+    ]
+    for i in 0..12u64 {
+        let key = Key.Function { number: i.to_u32() + 1 }
+        assert sent(t, KeyPress { key }) == expected[i].0
+        assert sent(t, KeyPress { key, modifiers: CTRL }) == expected[i].1
+    }
+}
+
+test "S004 a program can ask for other cursor keys" {
+    let t = run(10, 2, "\u{1b}[?1h")
+    assert sent(t, KeyPress { key: .Up }) == "^OA"
+    assert sent(t, KeyPress { key: .Home }) == "^OH"
+    assert sent(t, KeyPress { key: .Up, modifiers: CTRL }) == "^[1;5A"
+    assert sent(t, KeyPress { key: .Delete }) == "^[3~"
+    for off in ["\u{1b}[?1l", "\u{1b}[!p", "\u{1b}c"] {
+        t.feed(std.bytes.of_str("\u{1b}[?1h$off"))
+        assert sent(t, KeyPress { key: .Up }) == "^[A"
+    }
+}
+
+test "S004 Enter sends a line feed too if line feeds include a carriage return" {
+    let t = run(10, 2, "\u{1b}[20h")
+    assert sent(t, KeyPress { key: .Enter }) == "\r\n"
+}
+
+test "S004 keys need no memory once the buffer has its size" {
+    let t = Terminal.new(10, 2)
+    let out = std.bytes.Bytes.new()
+    let press = KeyPress { key: .Delete, modifiers: Modifiers { shift: true, ctrl: true } }
+    t.encode_key(press, mut out)
+    let before = std.perf.heap_allocs()
+    for _ in 0..100 {
+        out.clear()
+        t.encode_key(press, mut out)
+    }
+    assert std.perf.heap_allocs() == before
+}

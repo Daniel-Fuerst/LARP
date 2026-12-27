@@ -55,3 +55,23 @@ priv fn start_character(mut r: Utf8Reader, b: u8) -> Utf8Step {
     }
     .More
 }
+
+/// Appends a character as UTF-8.
+priv fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    if c < 0x800 {
+        out.push_byte((0xc0 | (c >> 6)).to_u8())
+    } else {
+        if c < 0x10000 {
+            out.push_byte((0xe0 | (c >> 12)).to_u8())
+        } else {
+            out.push_byte((0xf0 | (c >> 18)).to_u8())
+            out.push_byte((0x80 | ((c >> 12) & 0x3f)).to_u8())
+        }
+        out.push_byte((0x80 | ((c >> 6) & 0x3f)).to_u8())
+    }
+    out.push_byte((0x80 | (c & 0x3f)).to_u8())
+}

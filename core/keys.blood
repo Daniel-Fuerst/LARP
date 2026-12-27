@@ -1,0 +1,131 @@
+// What a program receives when a key is pressed. The sequences are those of xterm.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum Key {
+    /// A key that types the character of the press.
+    Character
+    Enter, Tab, Backspace, Escape
+    Up, Down, Left, Right, Home, End, PageUp, PageDown, Insert, Delete
+    /// F1 to F12.
+    Function { number: u32 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Modifiers { pub shift: bool = false, pub alt: bool = false, pub ctrl: bool = false }
+
+@derive(Copy, Eq, Show)
+pub struct KeyPress {
+    pub key: Key
+    /// What the key types with this layout, such as `@` with AltGr. Zero if nothing.
+    pub character: u32 = 0
+    pub modifiers: Modifiers = Modifiers {}
+}
+
+/// Appends what the program in the terminal has to receive for a key.
+pub fn Terminal.encode_key(t: Terminal, press: KeyPress, mut out: std.bytes.Bytes) {
+    let m = press.modifiers
+    match press.key {
+        .Character => encode_character(press.character, m, mut out)
+        .Enter => {
+            if m.alt { out.push_byte(ESCAPE_BYTE) }
+            out.push_byte('\r')
+            if t.feeds_new_line { out.push_byte('\n') }
+        }
+        .Tab => {
+            if m.shift {
+                out.push_str("\u{1b}[Z")
+            } else {
+                if m.alt { out.push_byte(ESCAPE_BYTE) }
+                out.push_byte('\t')
+            }
+        }
+        .Backspace => {
+            if m.alt { out.push_byte(ESCAPE_BYTE) }
+            out.push_byte(if m.ctrl { 0x08 } else { 0x7f })
+        }
+        .Escape => {
+            if m.alt { out.push_byte(ESCAPE_BYTE) }
+            out.push_byte(ESCAPE_BYTE)
+        }
+        .Up => encode_letter('A', m, t.sends_cursor_keys, mut out)
+        .Down => encode_letter('B', m, t.sends_cursor_keys, mut out)
+        .Right => encode_letter('C', m, t.sends_cursor_keys, mut out)
+        .Left => encode_letter('D', m, t.sends_cursor_keys, mut out)
+        .Home => encode_letter('H', m, t.sends_cursor_keys, mut out)
+        .End => encode_letter('F', m, t.sends_cursor_keys, mut out)
+        .Insert => encode_number(2, m, mut out)
+        .Delete => encode_number(3, m, mut out)
+        .PageUp => encode_number(5, m, mut out)
+        .PageDown => encode_number(6, m, mut out)
+        .Function { number } => encode_function(number, m, mut out)
+    }
+}
+
+priv const ESCAPE_BYTE: u8 = 0x1b
+
+priv fn encode_character(character: u32, m: Modifiers, mut out: std.bytes.Bytes) {
+    if character == 0 { return }
+    let c = if m.ctrl { control_character(character) } else { character }
+    if m.alt { out.push_byte(ESCAPE_BYTE) }
+    push_utf8(mut out, c)
+}
+
+/// The control character for Ctrl with this one, or the character itself if there is none.
+priv fn control_character(c: u32) -> u32 {
+    match c {
+        // Letters, and `@ [ \ ] ^ _`.
+        _ if c >= 0x40 && c <= 0x5f || c >= 0x61 && c <= 0x7a => c & 0x1f
+        // Space and 2 to 8 stand for characters that many keyboards lack.
+        0x20 | 0x32 => 0
+        _ if c >= 0x33 && c <= 0x37 => c - 0x33 + 0x1b
+        0x38 | 0x3f => 0x7f
+        0x2f => 0x1f
+        _ => c
+    }
+}
+
+/// xterm adds up the modifiers and starts with one. Zero stands for none.
+priv fn modifier_number(m: Modifiers) -> u64 {
+    let sum = flag(m.shift, 0) + flag(m.alt, 1) + flag(m.ctrl, 2)
+    if sum == 0 { 0 } else { sum + 1 }
+}
+
+/// Keys that end in a letter. `ESC O` replaces `ESC [` when the program asked for it, but only
+/// without modifiers.
+priv fn encode_letter(letter: u8, m: Modifiers, has_own_start: bool, mut out: std.bytes.Bytes) {
+    let number = modifier_number(m)
+    if number > 0 {
+        out.push_str("\u{1b}[1;")
+        out.push_u64(number)
+    } else {
+        out.push_str(if has_own_start { "\u{1b}O" } else { "\u{1b}[" })
+    }
+    out.push_byte(letter)
+}
+
+/// Keys that are told apart by a number.
+priv fn encode_number(key: u64, m: Modifiers, mut out: std.bytes.Bytes) {
+    out.push_str("\u{1b}[")
+    out.push_u64(key)
+    let number = modifier_number(m)
+    if number > 0 {
+        out.push_byte(';')
+        out.push_u64(number)
+    }
+    out.push_byte('~')
+}
+
+priv fn encode_function(number: u32, m: Modifiers, mut out: std.bytes.Bytes) {
+    match number {
+        1 => encode_letter('P', m, true, mut out)
+        2 => encode_letter('Q', m, true, mut out)
+        3 => encode_letter('R', m, true, mut out)
+        4 => encode_letter('S', m, true, mut out)
+        5 => encode_number(15, m, mut out)
+        // The numbers have gaps, a heritage of the VT220.
+        6 | 7 | 8 | 9 | 10 => encode_number(number.to_u64() + 11, m, mut out)
+        11 | 12 => encode_number(number.to_u64() + 12, m, mut out)
+        _ => {}
+    }
+}
