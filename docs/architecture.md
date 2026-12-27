@@ -55,6 +55,7 @@ waits longer than that.
 | `shortcuts.blood` | Keys that LARP acts on itself |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
 | `keys.blood` | What a program receives for a key |
+| `mouse.blood` | What a program receives for the mouse and the focus |
 | `cell.blood`, `style.blood` | A cell in 8 bytes; the table of styles that cells refer to |
 
 **Adding a sequence:** write a function in the matching file in `sequences/`, add one line to

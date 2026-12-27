@@ -88,15 +88,25 @@ priv fn is_active(k: Keyboard, name: std.ffi.CStr) -> bool needs { Keymaps } {
     Keymaps.xkb_state_mod_name_is_active(k.state, name, MODIFIER_IN_EFFECT) == 1
 }
 
+priv fn modifiers_of(k: Keyboard) -> larp.core.Modifiers needs { Keymaps } {
+    if k.state == 0 { return larp.core.Modifiers {} }
+    larp.core.Modifiers {
+        shift: is_active(k, c"Shift"), alt: is_active(k, c"Mod1"), ctrl: is_active(k, c"Control")
+    }
+}
+
+/// The keys held now that change what others and the mouse do.
+pub fn Window.modifiers(w: Window) -> larp.core.Modifiers needs { Keymaps } {
+    modifiers_of(w.keyboard)
+}
+
 /// What a key means now. `.None` for keys that send nothing, such as Shift, a dead key, or anything
 /// together with the logo key, which belongs to the desktop.
 priv fn read_key(mut k: Keyboard, code: u32) -> Option<larp.core.KeyPress>
     needs { Native, Keymaps, std.sys.Env } {
     if k.state == 0 { return .None }
     let symbol = Keymaps.xkb_state_key_get_one_sym(k.state, code + KEY_OFFSET)
-    let modifiers = larp.core.Modifiers {
-        shift: is_active(k, c"Shift"), alt: is_active(k, c"Mod1"), ctrl: is_active(k, c"Control")
-    }
+    let modifiers = modifiers_of(k)
     if is_active(k, c"Mod4") { return .None }
     let .Some(composed) = compose_symbol(mut k, symbol) else { return .None }
     if named_key(composed) is .Some(key) { return .Some(larp.core.KeyPress { key, modifiers }) }

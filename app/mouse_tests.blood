@@ -14,7 +14,7 @@ priv fn point_at(mut s: Session, h: larp.platform.Hands, row: i32, column: i32)
 }
 
 priv fn press_and_run(
-    mut s: Session, h: larp.platform.Hands, button: larp.platform.MouseButton, is_down: bool
+    mut s: Session, h: larp.platform.Hands, button: larp.core.MouseButton, is_down: bool
 ) needs { larp.platform.Desktop } {
     h.press(button, is_down)
     let _ = run_for(mut s, 60)
@@ -160,5 +160,64 @@ test "S011 dragging past the edge scrolls" {
         assert near >= 3 && near <= 12
         assert far > near * 3
         assert still == there && end == 0 && is_over
+    }
+}
+
+test "S012 a program gets the mouse, and Shift keeps it" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let program = "stty -echo -icanon; printf 'words\\n\\33[?1002h\\33[?1006h'; cat -v"
+        let s = open_test_session(c, ["sh", "-c", program])?
+        s.window.show_maximized(true)
+        let hands = larp.platform.lend_hands(c)
+        let _ = run_for(mut s, 500)
+        let texts: Vec<str> = []
+        let owners: Vec<bool> = []
+        if hands is .Some(h) {
+            // KWin gives modifiers only after a key.
+            h.tap(KEY_A)
+            point_at(mut s, h, 0, 2)
+            owners.push(has_program_mouse(s))
+            press_and_run(mut s, h, .Left, true)
+            point_at(mut s, h, 0, 4)
+            press_and_run(mut s, h, .Left, false)
+            point_at(mut s, h, 0, 1)
+            // One notch, which is three rows.
+            turn_by_rows(s, h, 3)
+            let _ = run_for(mut s, 150)
+            texts.push(row_text(s.terminal, 1))
+            h.key(42, true)
+            let _ = run_for(mut s, 60)
+            owners.push(has_program_mouse(s))
+            press_and_run(mut s, h, .Left, true)
+            point_at(mut s, h, 0, 3)
+            press_and_run(mut s, h, .Left, false)
+            h.key(42, false)
+            let _ = run_for(mut s, 60)
+            texts.push(s.terminal.selected_text())
+            s.terminal.feed(b"\x1b[?1002l")
+            owners.push(has_program_mouse(s))
+        }
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert owners == [true, false, false]
+        std.r#test.assert_eq("reports", texts[0], "a^[[<0;3;1M^[[<32;5;1M^[[<0;5;1m^[[<65;2;1M")
+        assert texts[1] == "ord"
+    }
+}
+
+test "S012 a program learns about the focus" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let program = "stty -echo -icanon; printf '\\33[?1004h'; cat -v"
+        let s = open_test_session(c, ["sh", "-c", program])?
+        let _ = run_for(mut s, 400)
+        let _ = try { pixel_behind_another_window(c, mut s, 0)? } catch { Problem { .. } => 0 }
+        let _ = run_for(mut s, 400)
+        let text = row_text(s.terminal, 0)
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        // Perhaps also when the window first got the focus, depending on which came first.
+        assert text.ends_with("^[[O^[[I")
     }
 }

@@ -26,6 +26,11 @@ pub linear struct Session {
     /// A key was pressed and the mouse has not moved since.
     priv is_typing: bool
     priv clicks: larp.core.Clicks
+    /// Where the mouse is, in pixels of the display.
+    priv mouse: (i64, i64)
+    /// The button whose press the program knows, and the last cell it was told.
+    priv reported_button: Option<larp.core.MouseButton>
+    priv reported_cell: Option<(u64, u64)>
     /// Text is being selected.
     priv drag: Option<Drag>
     /// A text that waits for the user's yes before it is pasted.
@@ -117,6 +122,7 @@ pub fn open_session(
         folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         has_focus: window.is_active(), last_activity: std.perf.now_ns(), next_blink: .None
         is_typing: false, clicks: larp.core.no_clicks(), drag: .None, question: .None
+        mouse: (0, 0), reported_button: .None, reported_cell: .None
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
     }
@@ -210,6 +216,9 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
                 s.has_focus = has_focus
                 if !has_focus { finish_selecting(mut s) }
                 show_cursor_again(mut s)
+                s.input.clear()
+                s.terminal.encode_focus(has_focus, mut s.input)
+                let _ = s.shell.send(s.input)
             }
             .KeyPressed { press } => press_key(mut s, press)
             .PointerMoved { x, y } => move_pointer(mut s, x, y)
@@ -230,7 +239,10 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     let has_more = read_output(mut s)
     grant_clipboard_wish(mut s)
     update_cursor(mut s)
-    s.window.set_pointer(s.configuration.settings.pointer.shape_for(s.is_typing))
+    let state = larp.core.PointerState {
+        is_typing: s.is_typing, is_for_program: has_program_mouse(s)
+    }
+    s.window.set_pointer(s.configuration.settings.pointer.shape_for(state))
     if s.window.can_show() { show_frame(mut s) }
     if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
     s.waiter.follow_input(s.shell)

@@ -28,6 +28,12 @@ priv fn set_private_modes(mut t: Terminal, on: bool) {
             }
             1048 => if on { save_cursor(mut t) } else { restore_cursor(mut t) }
             1049 => switch_with_cursor(mut t, on)
+            // Switching one of the three off ends all reports, as in xterm.
+            1000 => t.mouse_reports = if on { .Buttons } else { .Nothing }
+            1002 => t.mouse_reports = if on { .Dragging } else { .Nothing }
+            1003 => t.mouse_reports = if on { .Everything } else { .Nothing }
+            1004 => t.reports_focus = on
+            1006 => t.has_long_mouse_format = on
             2004 => t.marks_paste = on
             _ => {}
         }
@@ -82,6 +88,9 @@ priv fn reset(mut t: Terminal) {
     t.hidden_saved = saved_home()
     t.feeds_new_line = false
     t.marks_paste = false
+    t.mouse_reports = .Nothing
+    t.has_long_mouse_format = false
+    t.reports_focus = false
     let _ = t.clear_selection()
     t.last_character = 0
     set_default_tab_stops(mut t)

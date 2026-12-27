@@ -5,13 +5,10 @@ namespace larp.platform
 /// One notch of a mouse wheel in `WindowEvent.WheelTurned`. Fine wheels send parts of it.
 pub const NOTCH: i32 = 120
 
-@derive(Copy, Eq, Show)
-pub enum MouseButton { Left, Middle, Right }
-
 /// A button was pressed or let go, at a place as in `WindowEvent.PointerMoved`.
 @derive(Copy, Eq, Show)
 pub struct ButtonPress {
-    pub button: MouseButton
+    pub button: larp.core.MouseButton
     pub is_down: bool
     pub x: i64
     pub y: i64
@@ -108,7 +105,7 @@ priv fn handle_pointer(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs 
         3 => {
             w.input_serial = object_argument(w.words, e, 0) & 0xffffffff
             // Numbers of the kernel.
-            let button: MouseButton = match number_argument(w.words, e, 2) {
+            let button: larp.core.MouseButton = match number_argument(w.words, e, 2) {
                 0x110 => .Left
                 0x111 => .Right
                 0x112 => .Middle

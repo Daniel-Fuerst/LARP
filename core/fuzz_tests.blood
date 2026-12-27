@@ -2,7 +2,7 @@
 namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
-priv const FRAGMENTS: [str; 55] = [
+priv const FRAGMENTS: [str; 58] = [
     "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
     "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
     "X", "S", "T", "b", "r", "m", "h", "l",
@@ -12,6 +12,7 @@ priv const FRAGMENTS: [str; 55] = [
     "\x1b[4h", "\x1b(0", "\x1bM", "\x1b[?7l", "\x1b[?7h", "\x1b[3J"
         "\x1b]4;1;?\x07", "\x1b]10;#fff\x1b\\", "\x1b]11;rgb:1/2/3;?;?\x07", "\x1b]104\x07"
         "\x1b]", ";", "\x1b[3 q", " q"
+        "\x1b[?1003h", "\x1b[?2004h", "\x1b]52;c;YWJj\x07"
 ]
 
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {

@@ -28,15 +28,23 @@ priv fn run_action(mut s: Session, action: larp.core.Action) needs { larp.platfo
     }
 }
 
-/// `rows` may be a part of a row. Parts add up until they make a whole one. Up is positive.
-priv fn scroll(mut s: Session, rows: f64) needs { larp.platform.Desktop } {
+/// `distance` in rows may be a part of a row. Parts add up until they make a whole one. Up is
+/// positive.
+priv fn scroll(mut s: Session, distance: f64) needs { larp.platform.Desktop } {
+    // A program counts in notches, also on a touchpad, and decides itself how far one goes.
+    let is_for_program = has_program_mouse(s)
+    let rows = if !is_for_program { distance } else {
+        distance / s.configuration.settings.wheel_rows.to_f64()
+    }
     // Turning round starts over, or the first movement would seem to be ignored.
     if s.part_of_row * rows < 0.0 { s.part_of_row = 0.0 }
     let sum = std.num.clamp(s.part_of_row + rows, -100000.0, 100000.0)
     let whole = sum.trunc()
     s.part_of_row = sum - whole
     if whole == 0.0 { return }
-    if s.terminal.is_on_alternate_screen() {
+    if is_for_program {
+        report_wheel(mut s, whole.to_i64())
+    } else if s.terminal.is_on_alternate_screen() {
         s.input.clear()
         s.terminal.encode_wheel(whole.to_i64(), mut s.input)
         let _ = s.shell.send(s.input)

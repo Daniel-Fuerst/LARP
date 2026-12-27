@@ -118,7 +118,7 @@ pub fn Hands.key(h: Hands, code: u32, is_down: bool) needs { Wayland } {
 }
 
 /// Presses or lets go of a button of the mouse.
-pub fn Hands.press(h: Hands, button: MouseButton, is_down: bool) needs { Wayland } {
+pub fn Hands.press(h: Hands, button: larp.core.MouseButton, is_down: bool) needs { Wayland } {
     let number: u64 = match button { .Left => 0x110, .Right => 0x111, .Middle => 0x112 }
     send(h.input, FAKE_INPUT_BUTTON, [number, if is_down { 1 } else { 0 }])
     let _ = Wayland.wl_display_flush(h.display)

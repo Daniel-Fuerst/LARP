@@ -1,7 +1,8 @@
 // How Wayland's events reach Blood. The library calls one function for every event of every object.
 // That function only appends the event to a queue in C memory; ordinary code reads the queue
-// afterwards. So nothing of LARP runs inside a callback. Objects that the compositor creates are the one
-// exception: their events follow at once, so they are connected to the queue right there.
+// afterwards. So nothing of LARP runs inside a callback. Objects that the compositor
+// creates are the one exception: their events follow at once, so they are connected to the queue
+// right there.
 namespace larp.platform
 
 /// The queue: records of 8-byte words, one after the other.

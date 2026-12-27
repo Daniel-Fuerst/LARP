@@ -1,10 +1,12 @@
-// What the buttons of the mouse do: selecting text, and pasting with the middle one.
+// What the mouse does: it selects text and pastes, or it belongs to a program that asked for it.
 namespace larp.app
 
 /// Selecting beyond the edge of the text scrolls one step in this time, in nanoseconds. The further
 /// away the mouse is, the more rows a step has.
 priv const SCROLL_TIME: u64 = 40000000
 priv const MAX_SCROLL_ROWS: i64 = 10
+/// Notches a program is told about at once.
+priv const MAX_NOTCHES: u64 = 100
 
 /// Text is being selected with the button held.
 @derive(Copy)
@@ -24,12 +26,54 @@ priv fn cell_at(s: Session, x: i64, y: i64) -> (u64, u64) {
     (std.num.min(row, s.terminal.rows() - 1), std.num.min(column, s.terminal.columns() - 1))
 }
 
+/// The next click goes to the program. With Shift the user always gets the mouse, and also while
+/// looking back, because the program knows nothing about those rows.
+priv fn has_program_mouse(s: Session) -> bool needs { larp.platform.Desktop } {
+    s.terminal.takes_mouse() && s.terminal.scrolled() == 0 && !s.window.modifiers().shift
+}
+
+/// Tells the program about the mouse, as far as it asked for that.
+priv fn report_mouse(mut s: Session, action: larp.core.MouseAction, cell: (u64, u64))
+    needs { larp.platform.Desktop } {
+    s.input.clear()
+    s.terminal.encode_mouse(action, cell.0, cell.1, s.window.modifiers(), mut s.input)
+    let _ = s.shell.send(s.input)
+}
+
 priv fn use_button(mut s: Session, press: larp.platform.ButtonPress)
     needs { larp.platform.Desktop } {
-    match press.button {
+    let button = press.button
+    // Whoever got the press also gets the end of it, whatever changed meanwhile.
+    if !press.is_down && s.reported_button == .Some(button) {
+        s.reported_button = .None
+        report_mouse(mut s, .Release { button }, cell_at(s, press.x, press.y))
+        return
+    }
+    if press.is_down && s.drag.is_none() && has_program_mouse(s) {
+        let _ = s.terminal.clear_selection()
+        let cell = cell_at(s, press.x, press.y)
+        // One button at a time. A second one ends the first, so that none stays pressed.
+        if s.reported_button is .Some(first) {
+            report_mouse(mut s, .Release { button: first }, cell)
+        }
+        s.reported_button = .Some(button)
+        s.reported_cell = .Some(cell)
+        report_mouse(mut s, .Press { button }, cell)
+        return
+    }
+    match button {
         .Left => if press.is_down { start_selecting(mut s, press) } else { finish_selecting(mut s) }
         .Middle => if press.is_down { let _ = s.window.request_text(.Selected) }
         .Right => {}
+    }
+}
+
+/// Notches of the wheel for the program.
+priv fn report_wheel(mut s: Session, notches: i64) needs { larp.platform.Desktop } {
+    let action: larp.core.MouseAction = if notches > 0 { .WheelUp } else { .WheelDown }
+    let cell = cell_at(s, s.mouse.0, s.mouse.1)
+    for _ in 0..std.num.min(notches.abs().to_u64(), MAX_NOTCHES) {
+        report_mouse(mut s, action, cell)
     }
 }
 
@@ -53,9 +97,17 @@ priv fn finish_selecting(mut s: Session) needs { larp.platform.Desktop } {
     }
 }
 
-priv fn move_pointer(mut s: Session, x: i64, y: i64) {
+priv fn move_pointer(mut s: Session, x: i64, y: i64) needs { larp.platform.Desktop } {
     s.is_typing = false
-    let .Some(drag) = s.drag else { return }
+    s.mouse = (x, y)
+    let .Some(drag) = s.drag else {
+        let cell = cell_at(s, x, y)
+        if s.reported_cell == .Some(cell) { return }
+        if s.reported_button.is_none() && !has_program_mouse(s) { return }
+        s.reported_cell = .Some(cell)
+        report_mouse(mut s, .Move { held: s.reported_button }, cell)
+        return
+    }
     let (row, column) = cell_at(s, x, y)
     s.terminal.extend_selection(row, column)
     let due = if rows_beyond(s, y) == 0 { Option<u64>.None } else {

@@ -1,0 +1,81 @@
+// What a program receives when the mouse is used, if it asked for that. The formats are those of
+// xterm.
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum MouseButton { Left, Middle, Right }
+
+/// What the program wants to know.
+@derive(Copy, Eq, Show)
+priv enum MouseReports {
+    Nothing
+    /// Pressing and letting go, and the wheel.
+    Buttons
+    /// Also movements while a button is held.
+    Dragging
+    /// Also all other movements.
+    Everything
+}
+
+@derive(Copy, Eq, Show)
+pub enum MouseAction {
+    Press { button: MouseButton }
+    Release { button: MouseButton }
+    /// To another cell, perhaps with a button held.
+    Move { held: Option<MouseButton> }
+    WheelUp, WheelDown
+}
+
+/// The mouse belongs to the program, unless the user holds Shift.
+pub fn Terminal.takes_mouse(t: Terminal) -> bool { t.mouse_reports != .Nothing }
+
+/// The largest row or column that the older format can write in one byte.
+priv const OLD_FORMAT_LIMIT: u64 = 223
+
+/// Appends what the program has to receive. Nothing if it does not want to know this.
+pub fn Terminal.encode_mouse(
+    t: Terminal, action: MouseAction, row: u64, column: u64, m: Modifiers, mut out: std.bytes.Bytes
+) {
+    let is_wanted = match action {
+        .Move { held } => t.mouse_reports == .Everything
+            || (t.mouse_reports == .Dragging && held.is_some())
+        _ => t.mouse_reports != .Nothing
+    }
+    if !is_wanted { return }
+    let is_release = action is .Release { .. }
+    let code: u64 = match action {
+        .Press { button } => button_code(button)
+        // The older format does not say which button was let go.
+        .Release { button } => if t.has_long_mouse_format { button_code(button) } else { 3 }
+        .Move { held } => 32 + (if held is .Some(button) { button_code(button) } else { 3 })
+        .WheelUp => 64
+        .WheelDown => 65
+    }
+    code = code + flag(m.shift, 2) + flag(m.alt, 3) + flag(m.ctrl, 4)
+    if t.has_long_mouse_format {
+        out.push_str("\u{1b}[<")
+        out.push_u64(code)
+        out.push_byte(';')
+        out.push_u64(column + 1)
+        out.push_byte(';')
+        out.push_u64(row + 1)
+        out.push_byte(if is_release { 'm' } else { 'M' })
+        return
+    }
+    // A place that the format cannot write would arrive as another one, so it is left out.
+    if row >= OLD_FORMAT_LIMIT || column >= OLD_FORMAT_LIMIT { return }
+    out.push_str("\u{1b}[M")
+    out.push_byte((32 + code).to_u8())
+    out.push_byte((33 + column).to_u8())
+    out.push_byte((33 + row).to_u8())
+}
+
+priv fn button_code(button: MouseButton) -> u64 {
+    match button { .Left => 0, .Middle => 1, .Right => 2 }
+}
+
+/// Appends the news that the window got or lost the focus, if the program wants it.
+pub fn Terminal.encode_focus(t: Terminal, has_focus: bool, mut out: std.bytes.Bytes) {
+    if !t.reports_focus { return }
+    out.push_str(if has_focus { "\u{1b}[I" } else { "\u{1b}[O" })
+}

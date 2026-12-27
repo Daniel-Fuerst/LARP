@@ -1,0 +1,91 @@
+namespace larp.core
+
+/// What the program receives after it sent `modes`, with `^` for escape.
+priv fn reported(
+    modes: str, action: MouseAction, place: (u64, u64), m: Modifiers
+) -> str {
+    let t = run(10, 2, modes)
+    let out = std.bytes.Bytes.new()
+    t.encode_mouse(action, place.0, place.1, m, mut out)
+    (out.to_str() ?? "no text").replace("\u{1b}", "^")
+}
+
+priv const LONG: str = "\u{1b}[?1003h\u{1b}[?1006h"
+
+test "S012 buttons, wheel and movements in the long format" {
+    let none = Modifiers {}
+    let all = Modifiers { shift: true, alt: true, ctrl: true }
+    for (action, plain, with_all) in [
+        (MouseAction.Press { button: .Left }, "^[<0;6;3M", "^[<28;6;3M")
+        (.Press { button: .Middle }, "^[<1;6;3M", "^[<29;6;3M")
+        (.Press { button: .Right }, "^[<2;6;3M", "^[<30;6;3M")
+        (.Release { button: .Left }, "^[<0;6;3m", "^[<28;6;3m")
+        (.Release { button: .Right }, "^[<2;6;3m", "^[<30;6;3m")
+        (.Move { held: .None }, "^[<35;6;3M", "^[<63;6;3M")
+        (.Move { held: .Some(.Middle) }, "^[<33;6;3M", "^[<61;6;3M")
+        (.WheelUp, "^[<64;6;3M", "^[<92;6;3M"), (.WheelDown, "^[<65;6;3M", "^[<93;6;3M")
+    ] {
+        assert reported(LONG, action, (2, 5), none) == plain
+        assert reported(LONG, action, (2, 5), all) == with_all
+    }
+    assert reported(LONG, .Press { button: .Left }, (299, 499), none) == "^[<0;500;300M"
+}
+
+test "S012 the older format, and where it ends" {
+    let old = "\u{1b}[?1003h"
+    let none = Modifiers {}
+    assert reported(old, .Press { button: .Left }, (0, 0), none) == "^[M !!"
+    assert reported(old, .Press { button: .Right }, (2, 5), none) == "^[M\"&#"
+    assert reported(old, .Release { button: .Right }, (2, 5), none) == "^[M#&#"
+    assert reported(old, .WheelDown, (2, 5), Modifiers { ctrl: true }) == "^[Mq&#"
+    // The last place that fits into one byte, and one more.
+    let t = run(10, 2, old)
+    let out = std.bytes.Bytes.new()
+    t.encode_mouse(.Press { button: .Left }, 222, 222, none, mut out)
+    assert out.view_of() == b"\x1b[M \xff\xff"
+    assert reported(old, .Press { button: .Left }, (223, 0), none) == ""
+    assert reported(old, .Press { button: .Left }, (0, 223), none) == ""
+}
+
+test "S012 a program receives only what it asked for" {
+    let press = MouseAction.Press { button: .Left }
+    let drag = MouseAction.Move { held: .Some(.Left) }
+    let move_only = MouseAction.Move { held: .None }
+    for (modes, wanted) in [
+        ("", [false, false, false]), ("\u{1b}[?1000h", [true, false, false])
+        ("\u{1b}[?1002h", [true, true, false]), ("\u{1b}[?1003h", [true, true, true])
+        ("\u{1b}[?1003h\u{1b}[?1003l", [false; 3]), ("\u{1b}[?1002h\u{1b}[?1000l", [false; 3])
+        ("\u{1b}[?1003h\u{1b}c", [false; 3]), ("\u{1b}[?1006h", [false; 3])
+    ] {
+        let got = [!reported(modes, action, (0, 0), Modifiers {}).is_empty()
+            for action in [press, drag, move_only]]
+        assert got == wanted.to_vec()
+        assert run(10, 2, modes).takes_mouse() == wanted[0]
+    }
+    // Leaving the long format.
+    assert reported("$LONG\u{1b}[?1006l", press, (0, 0), Modifiers {}) == "^[M !!"
+    assert reported("$LONG\u{1b}c\u{1b}[?1000h", press, (0, 0), Modifiers {}) == "^[M !!"
+}
+
+test "S012 the focus is only reported on request" {
+    for (modes, gained, lost) in [
+        ("", "", ""), ("\u{1b}[?1004h", "\u{1b}[I", "\u{1b}[O")
+        ("\u{1b}[?1004h\u{1b}[?1004l", "", ""), ("\u{1b}[?1004h\u{1b}c", "", "")
+    ] {
+        let t = run(10, 2, modes)
+        let out = std.bytes.Bytes.new()
+        t.encode_focus(true, mut out)
+        assert out.to_str()? == gained
+        out.clear()
+        t.encode_focus(false, mut out)
+        assert out.to_str()? == lost
+    }
+}
+
+test "S012 a program with the mouse gets an arrow" {
+    let s = default_settings().pointer
+    assert s.shape_for(PointerState { is_for_program: true }) == .Arrow
+    assert s.shape_for(PointerState {}) == .Text
+    s.hides_while_typing = true
+    assert s.shape_for(PointerState { is_typing: true, is_for_program: true }) == .Hidden
+}

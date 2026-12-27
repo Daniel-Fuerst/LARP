@@ -188,7 +188,7 @@ pub fn Terminal.selected_text(t: Terminal) -> str {
     out.to_str() ?? ""
 }
 
-/// Called after output while there is a selection: if the text of the selection changed, the selection goes.
+/// Called after output while there is a selection: if its text changed, the selection goes.
 @inline(never)
 priv fn check_selection(mut t: Terminal) {
     let .Some(s) = t.selection else { return }
@@ -200,7 +200,8 @@ priv fn check_selection(mut t: Terminal) {
     if !is_gone {
         for i in 0..t.selected_texts.len() {
             let row = s.first_row + i
-            if row >= oldest && t.selected_texts[i] != text_number(t, span, row) { is_changed = true }
+            if row < oldest { continue }
+            if t.selected_texts[i] != text_number(t, span, row) { is_changed = true }
         }
     }
     if is_gone || is_changed {

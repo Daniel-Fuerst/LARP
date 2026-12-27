@@ -67,6 +67,10 @@ pub struct Terminal {
     priv selected_texts: Vec<u64>
     /// The program tells pasted text from typed text.
     priv marks_paste: bool
+    priv mouse_reports: MouseReports
+    /// Places as numbers instead of single bytes.
+    priv has_long_mouse_format: bool
+    priv reports_focus: bool
     priv clipboard_wish: Option<ClipboardWish>
 }
 
@@ -103,6 +107,7 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         replies: std.bytes.Bytes.with_capacity(MAX_REPLIES), colours: new_colours(dark_theme())
         cursor_wish: .None, earlier_wish: .None, selection: .None
         selected_texts: Vec.with_capacity<u64>(h), marks_paste: false, clipboard_wish: .None
+        mouse_reports: .Nothing, has_long_mouse_format: false, reports_focus: false
     }
     set_default_tab_stops(mut t)
     t

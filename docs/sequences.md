@@ -101,6 +101,9 @@ The attributes are stored with every cell. S003 and S013 draw them.
 | ? 47, ? 1047 | | alternate screen; 1047 clears it when leaving | S001 older ways to the alternate screen |
 | ? 1048 | | save and restore the cursor | S001 older ways to the alternate screen |
 | ? 1049 | | save the cursor and show an empty alternate screen, or undo both | S001 the alternate screen gives back content and cursor |
+| ? 1000, ? 1002, ? 1003 | | report buttons and wheel; also dragging; also all movements. Switching one off ends all | S012 a program receives only what it asked for |
+| ? 1004 | | report the focus: `CSI I` and `CSI O` | S012 the focus is only reported on request |
+| ? 1006 | | report the mouse as `CSI < code ; column ; row M`, with `m` for letting go | S012 buttons, wheel and movements in the long format |
 | ? 2004 | | pasted text arrives between `CSI 200 ~` and `CSI 201 ~` | S011 pasted text is marked if the program asked for it |
 
 ## Questions and answers
@@ -149,6 +152,7 @@ Ctrl.
 - Characters without width, such as combining accents, are left out until S014.
 - `CSI ? 12 h` and `l` (blinking) have no effect. Many programs send them without being asked, which would
   overrule the user's setting.
+- The mouse formats 1005 and 1015 and the mode 9 are not supported, see S012.
 - Application keypad mode (`ESC =`, `ESC >`, `CSI ? 66 h`) has no effect: the keypad sends what is printed
   on its keys.
 - Later stories add: marked
