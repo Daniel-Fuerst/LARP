@@ -9,8 +9,10 @@ pub struct Settings {
     /// The size of a new window.
     pub columns: u64
     pub rows: u64
+    /// Rows that are kept after they left the screen at the top.
+    pub history: u64
 }
 
 pub fn default_settings() -> Settings {
-    Settings { font_family: "monospace", font_size: 11.0, columns: 100, rows: 30 }
+    Settings { font_family: "monospace", font_size: 11.0, columns: 100, rows: 30, history: 10000 }
 }

@@ -1,5 +1,5 @@
-// The cells of one screen and the operations on them. A grid knows neither the cursor nor
-// sequences. Ranges of columns and rows include their start and exclude their end.
+// The cells of one screen with its history, and the operations on them. A grid knows neither the
+// cursor nor sequences. Ranges of columns and rows include their start and exclude their end.
 namespace larp.core
 
 priv struct Grid {
@@ -10,13 +10,50 @@ priv struct Grid {
     starts: Vec<u64>
     /// The row was full and the text went on in the next one, so both are one line.
     wrapped: Vec<bool>
+    history: History
+    /// One empty row, to append at once.
+    blank_row: Vec<Cell>
 }
 
-priv fn new_grid(columns: u64, rows: u64) -> Grid {
-    Grid {
-        columns, rows, cells: Vec.filled<Cell>(columns * rows, BLANK)
-        starts: [row * columns for row in 0..rows], wrapped: Vec.filled<bool>(rows, false)
+/// The rows that left the screen at the top. Their cells stay where they are in `cells`; only their
+/// numbers move here. Once there are `limit` rows, the oldest makes room for the next one.
+priv struct History {
+    limit: u64
+    starts: Vec<u64>
+    wrapped: Vec<bool>
+    /// Where the oldest row is in both lists. They are used in a circle once they are full.
+    first: u64
+}
+
+priv fn new_grid(columns: u64, rows: u64, history_limit: u64) -> Grid {
+    let g = empty_grid(columns, rows, history_limit)
+    for row in 0..rows {
+        g.starts.push(row * columns)
+        g.wrapped.push(false)
+        g.cells.append_copy(g.blank_row)
     }
+    g
+}
+
+/// A grid without any row yet. All memory that it can ever need is reserved but not touched, so a
+/// long history costs nothing before it fills up.
+priv fn empty_grid(columns: u64, rows: u64, history_limit: u64) -> Grid {
+    Grid {
+        columns, rows, cells: Vec.with_capacity<Cell>((rows + history_limit) * columns)
+        starts: Vec.with_capacity<u64>(rows), wrapped: Vec.with_capacity<bool>(rows)
+        history: History {
+            limit: history_limit, starts: Vec.with_capacity<u64>(history_limit)
+            wrapped: Vec.with_capacity<bool>(history_limit), first: 0
+        }
+        blank_row: Vec.filled<Cell>(columns, BLANK)
+    }
+}
+
+/// The place of row `i` of the history in its lists. Row 0 is the oldest.
+@inline
+priv fn history_place(h: History, i: u64) -> u64 {
+    let place = h.first + i
+    if place >= h.starts.len() { place - h.starts.len() } else { place }
 }
 
 /// Sets every item from `from` up to but not including `to`.
@@ -87,6 +124,38 @@ priv fn scroll_up(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
     let n = std.num.min(count, to - from)
     rotate_rows(mut g, from, to, n)
     clear_rows(mut g, to - n, to, blank)
+}
+
+/// Like `scroll_up` from the top of the screen, but the rows that leave it go to the history.
+priv fn scroll_out(mut g: Grid, to: u64, count: u64, blank: Cell) {
+    if g.history.limit == 0 {
+        scroll_up(mut g, 0, to, count, blank)
+        return
+    }
+    for _ in 0..std.num.min(count, to) {
+        let free = keep_row(mut g, g.starts[0], g.wrapped[0])
+        rotate_rows(mut g, 0, to, 1)
+        g.starts[to - 1] = free
+        g.wrapped[to - 1] = false
+        fill_range(mut g.cells, free, free + g.columns, blank)
+    }
+}
+
+/// Puts a row into the history and gives the start of a row that is free instead.
+priv fn keep_row(mut g: Grid, start: u64, wrapped: bool) -> u64 {
+    if g.history.starts.len() < g.history.limit {
+        g.history.starts.push(start)
+        g.history.wrapped.push(wrapped)
+        let free = g.cells.len()
+        g.cells.append_copy(g.blank_row)
+        return free
+    }
+    let i = g.history.first
+    let free = g.history.starts[i]
+    g.history.starts[i] = start
+    g.history.wrapped[i] = wrapped
+    g.history.first = if i + 1 == g.history.limit { 0 } else { i + 1 }
+    free
 }
 
 priv fn scroll_down(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {

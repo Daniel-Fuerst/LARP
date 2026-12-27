@@ -2,14 +2,14 @@
 namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
-priv const FRAGMENTS: [str; 44] = [
+priv const FRAGMENTS: [str; 46] = [
     "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
     "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
     "X", "S", "T", "b", "r", "m", "h", "l",
     "\r", "\n",
     "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l",
     "\x1b[38;2;", "\x1b[2;5r",
-    "\x1b[4h", "\x1b(0", "\x1bM"
+    "\x1b[4h", "\x1b(0", "\x1bM", "\x1b[?7l", "\x1b[?7h"
 ]
 
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
@@ -48,19 +48,24 @@ priv fn check_state(t: Terminal) needs { std.test.Asserts } {
 }
 
 priv fn check_grid(g: Grid, styles: u64) needs { std.test.Asserts } {
-    let seen: Vec<bool> = Vec.filled<bool>(g.rows, false)
-    for row in 0..g.rows {
-        let start = g.starts[row]
+    let kept = g.history.starts.len()
+    assert g.starts.len() == g.rows && g.wrapped.len() == g.rows
+    assert kept <= g.history.limit && g.history.wrapped.len() == kept
+    // Every row has a place of its own, and none is left over.
+    assert g.cells.len() == (g.rows + kept) * g.columns
+    let seen: Vec<bool> = Vec.filled<bool>(g.rows + kept, false)
+    for row in 0..kept + g.rows {
+        let start = row_start(g, row)
         assert start % g.columns == 0 && !seen[start / g.columns]
         seen[start / g.columns] = true
         for column in 0..g.columns {
-            let cell = cell_at(g, row, column)
+            let cell = g.cells[start + column]
             assert cell.style_number().to_u64() < styles
             // The halves of a wide character only appear together.
             if cell.is_wide() {
-                assert column + 1 < g.columns && cell_at(g, row, column + 1).is_tail()
+                assert column + 1 < g.columns && g.cells[start + column + 1].is_tail()
             }
-            if cell.is_tail() { assert column > 0 && cell_at(g, row, column - 1).is_wide() }
+            if cell.is_tail() { assert column > 0 && g.cells[start + column - 1].is_wide() }
         }
     }
 }
@@ -244,4 +249,17 @@ test "S018 no output makes the terminal repeat text of a program" {
     let t = Terminal.new(12, 6)
     t.feed(std.bytes.of_str("\x1b]0;rm -rf\x07\x1b[21t\x1b]11;?\x07\x1bP$$q\x1b\\\x05\x1b[6n"))
     assert are_known_replies(t.replies())
+}
+
+test "S006 random output and random sizes keep the state valid" {
+    let rng = std.rand.seeded(6)
+    for round in 0..40u64 {
+        let t = Terminal.with_history(rng.below(30) + 1, rng.below(12) + 1, round % 4 * 7)
+        for _ in 0..12 {
+            t.feed(random_output(mut rng, 60).view_of())
+            check_state(t)
+            t.resize(rng.below(40), rng.below(14))
+            check_state(t)
+        }
+    }
 }

@@ -1,0 +1,196 @@
+namespace larp.core
+
+/// All text of the main screen and its history, as the program wrote it: rows that the terminal
+/// wrapped are joined, and empty lines at the end are left out.
+priv fn lines_of(t: Terminal) -> Vec<str> {
+    let g: view Grid = if t.is_alternate { t.hidden_grid } else { t.grid }
+    let lines: Vec<str> = []
+    let line = std.bytes.Bytes.new()
+    let count = g.history.starts.len() + g.rows
+    for row in 0..count {
+        let start = row_start(g, row)
+        for column in 0..g.columns {
+            let cell = g.cells[start + column]
+            if !cell.is_tail() && !is_gap(cell) { push_utf8(mut line, cell.character()) }
+        }
+        if is_row_wrapped(g, row) && row + 1 < count { continue }
+        lines.push((line.to_str() ?? "?").trim_end())
+        line.clear()
+    }
+    while lines.len() > 0 && lines[lines.len() - 1] == "" { lines.truncate(lines.len() - 1) }
+    lines
+}
+
+test "S006 lines wrap anew and come back" {
+    let t = Terminal.with_history(10, 4, 50)
+    t.feed(std.bytes.of_str("0123456789abcdefghij\r\nshort\r\nend"))
+    assert_screen(t, "0123456789\nabcdefghij\nshort\nend", 3, 3)
+    t.resize(5, 4)
+    assert_screen(t, "abcde\nfghij\nshort\nend", 3, 3)
+    t.resize(20, 4)
+    assert_screen(t, "0123456789abcdefghij\nshort\nend\n", 2, 3)
+    t.resize(10, 4)
+    assert_screen(t, "0123456789\nabcdefghij\nshort\nend", 3, 3)
+}
+
+test "S006 lines the program ended stay apart" {
+    let t = Terminal.with_history(5, 4, 50)
+    // The second line fills its row exactly.
+    t.feed(std.bytes.of_str("ab\r\n12345\r\ncd"))
+    t.resize(40, 4)
+    assert_screen(t, "ab\n12345\ncd\n", 2, 2)
+}
+
+test "S006 the height alone moves rows to the history and back" {
+    let t = Terminal.with_history(5, 4, 50)
+    t.feed(std.bytes.of_str("a\r\nb\r\nc\r\nd"))
+    t.resize(5, 2)
+    assert_screen(t, "c\nd", 1, 1)
+    t.resize(5, 4)
+    assert_screen(t, "a\nb\nc\nd", 3, 1)
+    // Free rows at the bottom go first, and the top stays where it is.
+    let u = Terminal.with_history(5, 4, 50)
+    u.feed(std.bytes.of_str("a\r\nb"))
+    u.resize(5, 2)
+    assert_screen(u, "a\nb", 1, 1)
+    u.resize(5, 3)
+    assert_screen(u, "a\nb\n", 1, 1)
+}
+
+test "S006 the text above a cleared screen does not come back by itself" {
+    let t = Terminal.with_history(5, 3, 50)
+    t.feed(std.bytes.of_str("1\r\n2\r\n3\r\n4\x1b[H\x1b[2J$$ "))
+    t.resize(7, 3)
+    assert_screen(t, "$$\n\n", 0, 2)
+}
+
+test "S006 wide characters are never cut, however narrow the window" {
+    let t = Terminal.with_history(6, 3, 90)
+    t.feed(std.bytes.of_str("a一二三b四"))
+    let before = lines_of(t)
+    assert before == ["a一二三b四"]
+    for columns in [5u64, 2, 3, 1, 4, 30, 6] {
+        t.resize(columns, 3)
+        assert lines_of(t) == before
+    }
+}
+
+test "S006 the cursor stays at its place in the text" {
+    let rng = std.rand.seeded(66)
+    let pieces = ["word ", "一二", "\r\n", "x", "longer text ", "\x1b[A", "\x1b[4D"]
+    for _ in 0..200 {
+        let input = std.bytes.Bytes.new()
+        for _ in 0..rng.below(25) + 1 { input.push_str(pieces[rng.below(pieces.len())]) }
+        let columns = rng.below(20) + 2
+        let new_columns = rng.below(30) + 2
+        // The screen is high enough for all text, or the cursor could leave it at the top.
+        // Printing before and after must give the same text.
+        let before = Terminal.with_history(columns, 80, 500)
+        before.feed(input.view_of())
+        // At the edge of the text or on a wide character, printing depends on the width.
+        let at = before.cursor
+        if before.cell(at.row, at.column).character() == ' ' { continue }
+        if before.cell(at.row, at.column).is_wide() { continue }
+        if before.cell(at.row, at.column).is_tail() { continue }
+        if at.wraps_next || at.column + 1 == columns { continue }
+        let after = Terminal.with_history(columns, 80, 500)
+        after.feed(input.view_of())
+        before.feed(std.bytes.of_str("#"))
+        before.resize(new_columns, 80)
+        after.resize(new_columns, 80)
+        after.feed(std.bytes.of_str("#"))
+        assert lines_of(before) == lines_of(after)
+    }
+}
+
+test "S006 no text is lost while the history has room" {
+    let rng = std.rand.seeded(606)
+    for _ in 0..60 {
+        let t = Terminal.with_history(rng.below(60) + 2, rng.below(20) + 1, 5000)
+        let expected: Vec<str> = []
+        for i in 0..rng.below(40) + 1 {
+            let line: str = "$i:"
+            for _ in 0..rng.below(30) { line.push(["ab", "一", " ", "é", "xyz"][rng.below(5)]) }
+            let shown = line.trim_end()
+            t.feed(std.bytes.of_str(shown))
+            t.feed(std.bytes.of_str("\r\n"))
+            expected.push(shown)
+        }
+        assert lines_of(t) == expected
+        for _ in 0..6 {
+            t.resize(rng.below(80), rng.below(25))
+            assert lines_of(t) == expected
+        }
+    }
+}
+
+test "S006 the alternate screen is cut and the main screen wraps behind it" {
+    let t = Terminal.with_history(10, 3, 50)
+    t.feed(std.bytes.of_str("0123456789abc\x1b[?1049h\x1b[2;8Hvim"))
+    assert t.grid.history.limit == 0
+    t.resize(8, 2)
+    assert_screen(t, "\n       v", 1, 7)
+    t.resize(10, 3)
+    t.feed(std.bytes.of_str("\x1b[?1049l"))
+    assert_screen(t, "0123456789\nabc\n", 1, 3)
+}
+
+test "S006 the scroll region is the whole screen again and tab stops go on" {
+    let t = Terminal.with_history(10, 4, 50)
+    t.feed(std.bytes.of_str("\x1b[2;3r"))
+    t.resize(20, 5)
+    assert t.top == 0 && t.bottom == 5
+    t.feed(std.bytes.of_str("\x1b[H\t\t"))
+    assert t.cursor().column == 16
+    t.resize(9, 5)
+    t.feed(std.bytes.of_str("\r\t\t"))
+    assert t.cursor().column == 8
+}
+
+test "S007 only rows that leave the main screen at its top go to the history" {
+    let t = Terminal.with_history(5, 3, 50)
+    t.feed(std.bytes.of_str("a\r\nb\r\nc\r\nd"))
+    assert lines_of(t) == ["a", "b", "c", "d"]
+    // Deleted lines, a region below the top and the alternate screen keep nothing.
+    t.feed(std.bytes.of_str("\x1b[H\x1b[M\x1b[2;3r\x1b[3;1H\n\n\x1b[r\x1b[?1049h\n\n\n\n"))
+    assert t.hidden_grid.history.starts.len() == 1
+}
+
+test "S007 the history stays limited and keeps the newest rows" {
+    let t = Terminal.with_history(8, 2, 5)
+    for i in 0..100u64 { t.feed(std.bytes.of_str("line $i\r\n")) }
+    assert lines_of(t) == ["line 94", "line 95", "line 96", "line 97", "line 98", "line 99"]
+    let input = std.bytes.of_str("more\r\n")
+    let before = std.perf.heap_allocs()
+    for _ in 0..1000 { t.feed(input) }
+    assert std.perf.heap_allocs() == before
+}
+
+test "S007 the history needs no memory of its own while it fills up" {
+    let t = Terminal.with_history(80, 24, 10000)
+    let input = std.bytes.of_str("a line of text\r\n")
+    let before = std.perf.heap_allocs()
+    for _ in 0..12000 { t.feed(input) }
+    assert std.perf.heap_allocs() == before
+}
+
+test "S007 thousands of colours in the history leave the screen its own" {
+    let t = Terminal.with_history(10, 4, 1000)
+    for i in 0..3000u64 {
+        let colour = "\x1b[38;2;${i % 256};${i / 256};7m"
+        t.feed(std.bytes.of_str("${colour}x\r\n"))
+    }
+    check_state(t)
+    for row in 0..3u64 {
+        let i = 2997 + row
+        let expected = Colour.Rgb { red: (i % 256).to_u8(), green: (i / 256).to_u8(), blue: 7 }
+        assert style_at(t, row, 0).foreground == expected
+    }
+    assert lines_of(t).len() == 1003
+}
+
+test "S006 a wide character after a full row leaves the row alone" {
+    let t = Terminal.with_history(3, 3, 50)
+    t.feed(std.bytes.of_str("abc一"))
+    assert_screen(t, "abc\n一\n", 1, 2)
+}

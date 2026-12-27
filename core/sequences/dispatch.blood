@@ -73,7 +73,7 @@ priv fn run_plain_csi(mut t: Terminal, final: u8) {
         'L' => insert_lines(mut t, n)
         'M' => delete_lines(mut t, n)
         'P' => delete_characters(mut t, n)
-        'S' => scroll_region_up(mut t, t.top, n)
+        'S' => scroll_off(mut t, n)
         // With more parameters this is an old kind of mouse tracking.
         'T' => if t.parser.count <= 1 { scroll_region_down(mut t, t.top, n) }
         'X' => erase_characters(mut t, n)

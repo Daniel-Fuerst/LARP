@@ -5,13 +5,18 @@ namespace larp.core
 @derive(Copy, Eq)
 pub struct Cell { priv bits: u64 }
 
-// Bits 0 to 20 hold the character, 21 and 22 the width, 32 to 63 the style.
+// Bits 0 to 20 hold the character, 21 and 22 the width, 23 marks a gap, 32 to 63 the style.
 priv const CHARACTER_BITS: u64 = 0x1fffff
 priv const WIDE: u64 = 1u64 << 21
 priv const TAIL: u64 = 1u64 << 22
+priv const GAP: u64 = 1u64 << 23
 
 /// An empty cell without any style.
 priv const BLANK: Cell = Cell { bits: 0x20 }
+
+/// The last cell of a row in which a wide character had no room any more. It is not part of the
+/// text, so it goes away when the row gets longer.
+priv const GAP_CELL: Cell = Cell { bits: 0x20 | GAP }
 
 @inline
 priv fn new_cell(character: u32, style: u32) -> Cell {
@@ -42,3 +47,6 @@ pub fn Cell.is_wide(c: Cell) -> bool { c.bits & WIDE != 0 }
 /// The second cell of a wide character. There is nothing to draw in it.
 @inline
 pub fn Cell.is_tail(c: Cell) -> bool { c.bits & TAIL != 0 }
+
+@inline
+priv fn is_gap(c: Cell) -> bool { c.bits & GAP != 0 }

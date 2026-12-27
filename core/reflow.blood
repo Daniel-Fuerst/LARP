@@ -1,0 +1,247 @@
+// Another size for the terminal. The main screen and its history are wrapped anew; the alternate
+// screen is only cut or extended, because its program draws it again.
+namespace larp.core
+
+/// The narrowest terminal: a wide character has to fit, or it would be lost.
+pub const MIN_COLUMNS: u64 = 2
+
+/// Gives the terminal another size. No text is lost as long as the history has room for what no
+/// longer fits on the screen.
+pub fn Terminal.resize(mut t: Terminal, columns: u64, rows: u64) {
+    let w = std.num.clamp(columns, MIN_COLUMNS, MAX_COLUMNS)
+    let h = std.num.clamp(rows, 1, MAX_ROWS)
+    if w == t.columns && h == t.rows { return }
+    if t.is_alternate {
+        // The cursor of the main screen waits where leaving the alternate screen looks for it.
+        let mark = mark_of(t.hidden_saved.cursor, t.columns)
+        let result = reflow(t.hidden_grid, w, h, mark, mark)
+        t.hidden_grid = move result.grid
+        t.hidden_saved.cursor = cursor_at(result.cursor, w, h)
+        t.grid = cut_grid(t.grid, w, h)
+        t.cursor = inside(t.cursor, w, h)
+        t.saved.cursor = inside(t.saved.cursor, w, h)
+    } else {
+        let saved = mark_of(t.saved.cursor, t.columns)
+        let result = reflow(t.grid, w, h, mark_of(t.cursor, t.columns), saved)
+        t.grid = move result.grid
+        t.cursor = cursor_at(result.cursor, w, h)
+        t.saved.cursor = cursor_at(result.saved, w, h)
+        t.hidden_grid = cut_grid(t.hidden_grid, w, h)
+        t.hidden_saved.cursor = inside(t.hidden_saved.cursor, w, h)
+    }
+    for column in t.columns..w { t.tab_stops.push(column % 8 == 0) }
+    t.tab_stops.truncate(w)
+    t.columns = w
+    t.rows = h
+    t.top = 0
+    t.bottom = h
+    t.changed = Vec.filled<bool>(h, true)
+    let limit = style_limit_for(w, h)
+    if limit > t.styles.styles.len() { extend_styles(mut t, limit) }
+}
+
+/// A larger table. All styles keep their looks but may get other numbers.
+priv fn extend_styles(mut t: Terminal, limit: u64) {
+    let old = std.mem.replace(mut t.styles, new_style_table(limit))
+    t.renumbered = Vec.filled<u32>(limit, 0)
+    for number in 1..old.count {
+        t.renumbered[number] = number_of(mut t.styles, old.styles[number]) ?? 0
+    }
+    renumber(mut t.grid, t.renumbered)
+    renumber(mut t.hidden_grid, t.renumbered)
+    t.pen_number = .None
+    t.blank = .None
+}
+
+priv fn inside(c: Cursor, columns: u64, rows: u64) -> Cursor {
+    Cursor {
+        row: std.num.min(c.row, rows - 1), column: std.num.min(c.column, columns - 1)
+        wraps_next: false
+    }
+}
+
+// A place in the text that has to be found again
+
+/// The column is one more than the last one if the next character belongs into the next row.
+@derive(Copy)
+priv struct Mark { row: u64, column: u64 }
+
+priv fn mark_of(c: Cursor, columns: u64) -> Mark {
+    Mark { row: c.row, column: if c.wraps_next { columns } else { c.column } }
+}
+
+priv fn cursor_at(m: Mark, columns: u64, rows: u64) -> Cursor {
+    Cursor {
+        row: std.num.min(m.row, rows - 1), column: std.num.min(m.column, columns - 1)
+        wraps_next: m.column >= columns
+    }
+}
+
+// Wrapping anew
+
+priv struct Reflowed { grid: Grid, cursor: Mark, saved: Mark }
+
+/// Collects rows one after the other. Row number `n` goes to place `n % places`, so of too many
+/// rows the last ones stay.
+priv struct Rows {
+    grid: Grid
+    places: u64
+    /// For each place, whether the text goes on in the next row.
+    wrapped: Vec<bool>
+    /// The rows begun so far, and the column where the next cell goes.
+    count: u64
+    column: u64
+}
+
+priv fn begin_row(mut out: Rows) {
+    let place = out.count % out.places
+    if out.count < out.places {
+        out.grid.cells.append_copy(out.grid.blank_row)
+        out.wrapped.push(false)
+    } else {
+        let start = place * out.grid.columns
+        fill_range(mut out.grid.cells, start, start + out.grid.columns, BLANK)
+        out.wrapped[place] = false
+    }
+    out.count = out.count + 1
+    out.column = 0
+}
+
+/// Makes sure that `width` cells fit, in a new row if needed.
+priv fn make_room(mut out: Rows, width: u64) {
+    let columns = out.grid.columns
+    if out.column + width <= columns { return }
+    let place = (out.count - 1) % out.places
+    fill_range(mut out.grid.cells, place * columns + out.column, (place + 1) * columns, GAP_CELL)
+    out.wrapped[place] = true
+    begin_row(mut out)
+}
+
+priv fn put_cell(mut out: Rows, cell: Cell) {
+    let at = (out.count - 1) % out.places * out.grid.columns + out.column
+    out.grid.cells[at] = cell
+    out.column = out.column + 1
+}
+
+/// The rows of a grid from the oldest of the history to the last of the screen.
+priv fn row_start(g: Grid, row: u64) -> u64 {
+    let kept = g.history.starts.len()
+    if row < kept { g.history.starts[history_place(g.history, row)] } else { g.starts[row - kept] }
+}
+priv fn is_row_wrapped(g: Grid, row: u64) -> bool {
+    let kept = g.history.starts.len()
+    if row < kept { g.history.wrapped[history_place(g.history, row)] } else { g.wrapped[row - kept] }
+}
+
+/// Cells of a row without the empty ones at its end.
+priv fn used_length(g: Grid, start: u64) -> u64 {
+    let n = g.columns
+    while n > 0 && g.cells[start + n - 1] == BLANK { n = n - 1 }
+    n
+}
+
+/// Wraps all text of a grid for another size and follows two places in it. Both count from the top
+/// of the screen.
+priv fn reflow(g: Grid, columns: u64, rows: u64, cursor: Mark, saved: Mark) -> Reflowed {
+    let kept = g.history.starts.len()
+    // Empty rows below the text and the cursor are no text.
+    let end = g.rows
+    while end > cursor.row + 1 && used_length(g, g.starts[end - 1]) == 0 { end = end - 1 }
+    let limit = g.history.limit
+    let out = Rows {
+        grid: empty_grid(columns, rows, limit), places: limit + rows, wrapped: [], count: 0
+        column: 0
+    }
+    // The cursor, the saved cursor and the first row of the screen.
+    let marks: [Mark; 3] = [
+        Mark { row: kept + cursor.row, column: cursor.column }
+        Mark { row: kept + saved.row, column: saved.column }, Mark { row: kept, column: 0 }
+    ]
+    let found: [Mark; 3] = marks
+    let is_new_line = true
+    for row in 0..kept + end {
+        if is_new_line { begin_row(mut out) }
+        let start = row_start(g, row)
+        // The text of the last row has no next one to go on in.
+        let is_wrapped = is_row_wrapped(g, row) && row + 1 < kept + end
+        let length = if is_wrapped { g.columns } else { used_length(g, start) }
+        for column in 0..length {
+            let cell = g.cells[start + column]
+            if cell.is_tail() { continue }
+            if is_gap(cell) {
+                follow(mut found, marks, row, column, column, out)
+                continue
+            }
+            make_room(mut out, if cell.is_wide() { 2 } else { 1 })
+            // On the second half of a wide character it stays on that character.
+            let last = if cell.is_wide() { column + 1 } else { column }
+            follow(mut found, marks, row, column, last, out)
+            put_cell(mut out, cell)
+            if cell.is_wide() { put_cell(mut out, g.cells[start + column + 1]) }
+        }
+        for i in 0..3u64 {
+            if marks[i].row != row || marks[i].column < length { continue }
+            // Behind the text. Only the place directly behind it can be behind the last column.
+            let column = out.column + marks[i].column - length
+            let last = if marks[i].column == length { columns } else { columns - 1 }
+            found[i] = Mark { row: out.count - 1, column: std.num.min(column, last) }
+        }
+        is_new_line = !is_wrapped
+    }
+    let top = new_top(found[2].row, out.count, rows, end == g.rows)
+    while out.count < top + rows { begin_row(mut out) }
+    Reflowed {
+        cursor: below(found[0], top), saved: below(found[1], top), grid: arrange(move out, top)
+    }
+}
+
+/// Notes the new place of the marks between two columns of a row, now that its cells go there.
+@inline
+priv fn follow(
+    mut found: [Mark; 3], marks: [Mark; 3], row: u64, from: u64, to: u64, out: Rows
+) {
+    for i in 0..3u64 {
+        let m = marks[i]
+        if m.row != row || m.column < from || m.column > to { continue }
+        found[i] = Mark { row: out.count - 1, column: out.column + m.column - from }
+    }
+}
+
+/// The number of the row that becomes the first of the screen. If the text reached the bottom, it
+/// still does, and rows come back from the history if there is room. Otherwise the first row stays
+/// the first, unless the text got too long.
+priv fn new_top(old_top: u64, count: u64, rows: u64, was_full: bool) -> u64 {
+    let bottom_aligned = count - std.num.min(count, rows)
+    if was_full || count - old_top > rows { bottom_aligned } else { old_top }
+}
+
+/// Counted from the top of the screen. What is now in the history counts as the first row.
+priv fn below(m: Mark, top: u64) -> Mark {
+    Mark { row: m.row - std.num.min(m.row, top), column: m.column }
+}
+
+/// Gives the rows from `top` on to the screen and those before it to the history.
+priv fn arrange(move out: Rows, top: u64) -> Grid {
+    let Rows { grid: g, places, wrapped, .. } = move out
+    for n in top - std.num.min(top, g.history.limit)..top {
+        g.history.starts.push(n % places * g.columns)
+        g.history.wrapped.push(wrapped[n % places])
+    }
+    for n in top..top + g.rows {
+        g.starts.push(n % places * g.columns)
+        g.wrapped.push(wrapped[n % places])
+    }
+    g
+}
+
+/// The upper left part of a grid, with empty cells where it was smaller. For grids without history.
+priv fn cut_grid(g: Grid, columns: u64, rows: u64) -> Grid {
+    let new = new_grid(columns, rows, 0)
+    let width = std.num.min(columns, g.columns)
+    for row in 0..std.num.min(rows, g.rows) {
+        for column in 0..width { set_cell(mut new, row, column, cell_at(g, row, column)) }
+        // A wide character at the edge may have lost its second half.
+        if cell_at(new, row, width - 1).is_wide() { set_cell(mut new, row, width - 1, BLANK) }
+    }
+    new
+}
