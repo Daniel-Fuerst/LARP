@@ -13,6 +13,8 @@ pub struct Ready {
     pub output: bool = false
     /// The program ended.
     pub ended: bool = false
+    /// A watched file changed.
+    pub files: bool = false
 }
 
 pub linear struct Waiter {
@@ -24,6 +26,7 @@ pub linear struct Waiter {
 priv const ID_WINDOW: u32 = 1
 priv const ID_OUTPUT: u32 = 2
 priv const ID_ENDED: u32 = 3
+priv const ID_FILES: u32 = 4
 
 pub fn new_waiter(w: Window, s: Shell) -> Waiter needs { System, Wayland } fails { WindowError } {
     try {
@@ -35,6 +38,15 @@ pub fn new_waiter(w: Window, s: Shell) -> Waiter needs { System, Wayland } fails
     } catch {
         e => fail WindowError { message: "cannot wait for events: ${e.message()}" }
     }
+}
+
+/// Also waits for changes of files. If that fails, changes are only read at the next start.
+pub fn Waiter.add_files(waiter: Waiter, files: FileWatcher) -> bool needs { System } {
+    if files.file < 0 { return false }
+    try {
+        watch_file(waiter.file, EPOLL_CTL_ADD, files.file, ID_FILES, EPOLLIN)?
+        true
+    } catch { std.os.Errno { .. } => false }
 }
 
 priv fn watch_file(waiter: i32, action: i32, file: i32, id: u32, events: u32)
@@ -56,8 +68,8 @@ pub fn Waiter.follow_input(mut waiter: Waiter, s: Shell) needs { System } {
 
 /// Waits until something happens or the time is over. A negative time waits without end.
 pub fn Waiter.wait(waiter: Waiter, milliseconds: i32) -> Ready needs { System } {
-    let events: [CEpollEvent; 4] = [CEpollEvent { words: [0; 3] }; 4]
-    let n = try { System.epoll_wait(waiter.file, mut events, 4, milliseconds)? } catch {
+    let events: [CEpollEvent; 5] = [CEpollEvent { words: [0; 3] }; 5]
+    let n = try { System.epoll_wait(waiter.file, mut events, 5, milliseconds)? } catch {
         // A signal. The caller comes back anyway.
         std.os.Errno { .. } => 0
     }
@@ -66,6 +78,7 @@ pub fn Waiter.wait(waiter: Waiter, milliseconds: i32) -> Ready needs { System } 
         match events[i].words[1] {
             1 => ready.window = true
             2 => ready.output = true
+            4 => ready.files = true
             _ => ready.ended = true
         }
     }

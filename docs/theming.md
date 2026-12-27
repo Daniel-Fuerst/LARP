@@ -1,19 +1,65 @@
 # Theme values
 
-Every value that decides how LARP looks. Colours are written `#rrggbb`; sizes are logical pixels, which
-grow with the scale of the display. Until S008 reads theme files, the values of the built-in `larp-dark`
-in `core/theme.blood` are used.
+Every value that decides how LARP looks. A theme is a file `themes/NAME.toml` in LARP's
+[settings folder](settings.md); `theme = "NAME"` in the settings chooses it. It only has to name what is
+different from `larp-dark`. Saving a theme changes open windows at once.
 
-| Value | Element | `larp-dark` |
-|---|---|---|
-| `colors.foreground` | text without a colour of its own | `#d5d9e3` |
-| `colors.background` | background without a colour of its own, and the margin around the text | `#16181d` |
-| `ansi.*` | the 16 terminal colours | see `core/theme.blood` |
-| `cursor.color` | the cursor | `#6ea3f7` |
-| `cursor.text` | the character under a block cursor | `#16181d` |
-| `indicator.color` | the bar at the right edge that shows the place in the history | `#5b6375` |
-| `indicator.width` | width of the bar | `4` |
-| `indicator.length` | shortest length of the bar, however long the history is | `24` |
-| `window.padding` | space between the text and the edge of the window | `8` |
+Colours are written `"#rrggbb"`. Sizes are whole logical pixels, which grow with the scale of the display.
 
-Colours 16 to 255 are the same in every terminal and not part of a theme.
+| Value | Element | `larp-dark` | `larp-light` |
+|---|---|---|---|
+| `name` | the name for people who read the file; it has no effect | – | – |
+| `colors.foreground` | text without a colour of its own | `#d5d9e3` | `#2b303b` |
+| `colors.bold` | bold text without a colour of its own; without a value like `colors.foreground` | `#d5d9e3` | `#2b303b` |
+| `colors.background` | background without a colour of its own, and the margin around the text | `#16181d` | `#fafbfc` |
+| `ansi.black` | colour 0 of the terminal | `#23262e` | `#2b303b` |
+| `ansi.red` | colour 1 of the terminal | `#e8697a` | `#c4314b` |
+| `ansi.green` | colour 2 of the terminal | `#86c779` | `#3a7d2c` |
+| `ansi.yellow` | colour 3 of the terminal | `#e3b866` | `#946200` |
+| `ansi.blue` | colour 4 of the terminal | `#6ea3f7` | `#2563c9` |
+| `ansi.magenta` | colour 5 of the terminal | `#b98af0` | `#8640c4` |
+| `ansi.cyan` | colour 6 of the terminal | `#5cc5c9` | `#10777c` |
+| `ansi.white` | colour 7 of the terminal | `#b9bfcc` | `#c4c9d4` |
+| `ansi.bright_black` | colour 8 of the terminal | `#4d5361` | `#6b7280` |
+| `ansi.bright_red` | colour 9 of the terminal | `#f58a98` | `#d94862` |
+| `ansi.bright_green` | colour 10 of the terminal | `#a3dc96` | `#4c9a3b` |
+| `ansi.bright_yellow` | colour 11 of the terminal | `#f2cd85` | `#b07908` |
+| `ansi.bright_blue` | colour 12 of the terminal | `#93bcff` | `#3b7de6` |
+| `ansi.bright_magenta` | colour 13 of the terminal | `#cfa9fb` | `#9d5ad9` |
+| `ansi.bright_cyan` | colour 14 of the terminal | `#83dadd` | `#1f9297` |
+| `ansi.bright_white` | colour 15 of the terminal | `#f0f2f7` | `#e4e7ec` |
+| `cursor.color` | the cursor | `#6ea3f7` | `#2563c9` |
+| `cursor.text` | the character under a block cursor; without a value like `colors.background` | `#16181d` | `#fafbfc` |
+| `selection.background` | selected text (from S011 on) | `#2f4467` | `#cfe0fb` |
+| `selection.text` | the letters of selected text; without a value like `colors.foreground` | `#d5d9e3` | `#2b303b` |
+| `indicator.color` | the bar at the right edge that shows the place in the history | `#5b6375` | `#9aa3b5` |
+| `indicator.width` | width of the bar, 0 to 100 | `4` | `4` |
+| `indicator.length` | shortest length of the bar, however long the history is, 1 to 1000 | `24` | `24` |
+| `notice.background` | messages of LARP at the lower edge of the window | `#4a3b16` | `#fbe6a9` |
+| `notice.text` | their letters | `#f6e7bd` | `#3b2f0b` |
+| `window.padding` | space between the text and the edge of the window, 0 to 200 | `8` | `8` |
+
+Colours 16 to 255 are the same in every terminal and not part of a theme. Programs can change all colours for
+their own window until they reset them; your files stay as they are.
+
+Example:
+
+```toml
+name = "Example"
+
+[colors]
+foreground = "#cdd6f4"
+background = "#1e1e2e"
+
+[ansi]
+red = "#f38ba8"
+bright_red = "#f5a3b7"
+
+[cursor]
+color = "#f5e0dc"
+```
+
+## For developers
+
+A new value is one line in `theme_from` in `core/theme.blood`, a field in `Theme`, and a row in the table
+above. A test compares this table with the code, and another one refuses colours in drawing code.

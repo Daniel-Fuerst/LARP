@@ -1,0 +1,84 @@
+// The files of the user: where they are, reading them, and noticing changes.
+namespace larp.platform
+
+pub enum FileText {
+    Text { text: str }
+    Missing
+    /// Why it cannot be read.
+    Unreadable { reason: str }
+}
+
+/// `$XDG_CONFIG_HOME/larp`, or in the home folder. Empty if there is neither.
+pub fn config_folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(folder) { return "$folder/larp" }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) { return "$home/.config/larp" }
+    ""
+}
+
+/// Reads a text file of at most `limit` bytes. Never waits, whatever the path leads to.
+pub fn read_small_file(path: str, limit: u64) -> FileText needs { Native } {
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) ?? c""
+        try {
+            let file = System.open(name, O_RDONLY | O_NONBLOCK | O_CLOEXEC, 0)?
+            defer { let _ = System.close(file) }
+            let bytes = Vec.filled<u8>(limit + 1, 0)
+            let length: u64 = 0
+            while length <= limit {
+                let part = bytes.items.slice_mut(length, limit + 1)
+                let n = System.read(file, mut part)?
+                if n <= 0 { break }
+                length = length + n.to_u64()
+            }
+            if length > limit { return .Unreadable { reason: "the file is too large" } }
+            .Text { text: std.bytes.to_str(bytes[0..length])? }
+        } catch {
+            std.Malformed { .. } => .Unreadable { reason: "the file is not UTF-8 text" }
+            e => if e.code == ENOENT || e.code == ENOTDIR { .Missing } else {
+                .Unreadable { reason: e.message() }
+            }
+        }
+    }
+}
+
+/// Notices when files or folders change.
+pub linear struct FileWatcher { priv file: i32 }
+
+/// Never fails. Without the help of the system, changes are only read at the next start.
+pub fn new_file_watcher() -> FileWatcher needs { System } {
+    let file = try { System.inotify_init1(O_NONBLOCK | O_CLOEXEC)? } catch {
+        std.os.Errno { .. } => -1
+    }
+    FileWatcher { file }
+}
+
+/// Watches a file or everything directly in a folder. Asking again for the same one is harmless;
+/// it is needed after a file was replaced, because the old one is watched otherwise.
+pub fn FileWatcher.watch(w: FileWatcher, path: str) -> bool needs { System } {
+    if w.file < 0 { return false }
+    provide { std.mem.Arena } {
+        try {
+            let _ = System.inotify_add_watch(w.file, std.ffi.CStr.from_str(path) ?? c"", CHANGES)?
+            true
+        } catch { std.os.Errno { .. } => false }
+    }
+}
+
+/// Forgets what was reported so far. The caller looks at the files anyway.
+pub fn FileWatcher.clear(w: FileWatcher) needs { System } {
+    let buffer: [u8; 4096] = [0; 4096]
+    for _ in 0..64 {
+        let n = try { System.read(w.file, mut buffer)? } catch { std.os.Errno { .. } => 0 }
+        if n <= 0 { return }
+    }
+}
+
+pub fn FileWatcher.close(move w: FileWatcher) needs { System } {
+    let FileWatcher { file } = move w
+    if file >= 0 { let _ = System.close(file) }
+}
+
+/// Written and closed, moved in or out, created, deleted, replaced.
+priv const ENOENT: i32 = 2
+priv const ENOTDIR: i32 = 20
+priv const CHANGES: u32 = 0x8 | 0x80 | 0x40 | 0x100 | 0x200 | 0x400 | 0x800 | 0x4

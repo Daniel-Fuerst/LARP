@@ -5,8 +5,8 @@ namespace larp.core
 /// Room for the replies to one portion of output. A program that asks more without reading the
 /// answers loses the rest.
 priv const MAX_REPLIES: u64 = 4096
-/// The longest reply is a cursor position with two numbers of four digits.
-priv const LONGEST_REPLY: u64 = 16
+/// The longest reply is a colour of the palette.
+priv const LONGEST_REPLY: u64 = 32
 
 priv fn has_room_for_reply(t: Terminal) -> bool { t.replies.len() + LONGEST_REPLY <= MAX_REPLIES }
 
@@ -30,4 +30,29 @@ priv fn reply_status(mut t: Terminal) {
         }
         _ => {}
     }
+}
+
+/// Says a colour with 16 bits for each part, as xterm does, and ends the way the question ended.
+priv fn reply_colour(mut t: Terminal, kind: u64, number: Option<u64>, colour: u32) {
+    if !has_room_for_reply(t) { return }
+    t.replies.push_str("\u{1b}]")
+    t.replies.push_u64(kind)
+    if number is .Some(n) {
+        t.replies.push_byte(';')
+        t.replies.push_u64(n)
+    }
+    t.replies.push_str(";rgb:")
+    for part in 0u32..3 {
+        if part > 0 { t.replies.push_byte('/') }
+        let level = (colour >> (16 - part * 8)) & 0xff
+        for _ in 0u64..2 {
+            t.replies.push_byte(hex_letter(level >> 4))
+            t.replies.push_byte(hex_letter(level & 15))
+        }
+    }
+    if t.parser.ends_with_bell { t.replies.push_byte(7) } else { t.replies.push_str("\u{1b}\\") }
+}
+
+priv fn hex_letter(value: u32) -> u8 {
+    if value < 10 { '0' + value.to_u8() } else { 'a' + (value - 10).to_u8() }
 }

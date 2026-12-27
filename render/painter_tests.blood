@@ -18,6 +18,7 @@ priv fn test_painter(columns: u64, rows: u64) -> Painter {
 
 priv fn terminal_with(columns: u64, rows: u64, text: str) -> larp.core.Terminal {
     let t = larp.core.Terminal.new(columns, rows)
+    t.use_theme(test_theme())
     t.feed(std.bytes.of_str(text))
     t
 }
@@ -168,4 +169,56 @@ test "S007 a bar shows the place in the history" {
     assert draw_all(mut p, t) && bar_of(p) is .Some(middle) && middle.from > 0 && middle.to < height
     let _ = t.show_newest()
     assert draw_all(mut p, t) && bar_of(p).is_none()
+}
+
+test "S008 another theme recolours text that is already there" {
+    let t = terminal_with(3, 2, "A\u{1b}[31mA")
+    let p = test_painter(3, 2)
+    assert draw_with_test_font(mut p, mut t)
+    let before = p.pixels().to_vec()
+    let light = larp.core.light_theme()
+    light.padding = 1
+    t.use_theme(light)
+    p.use_theme(light.clone())
+    assert draw_with_test_font(mut p, mut t)
+    assert p.changed() == [Lines { from: 0, to: p.layout().height }]
+    // Every pixel had a colour of the old theme and now has one of the new.
+    for i in 0..before.len() {
+        let pixel = p.pixels()[i]
+        assert pixel != before[i]
+        assert pixel == light.background || pixel == light.text || pixel == light.ansi[1]
+            || pixel == light.cursor || pixel == light.cursor_text || before[i] != 0xffffff
+    }
+}
+
+test "S008 a program that changes the background changes the whole window" {
+    let t = terminal_with(3, 2, "")
+    let p = test_painter(3, 2)
+    assert draw_with_test_font(mut p, mut t)
+    t.feed(std.bytes.of_str("\u{1b}]11;#123456\u{7}"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.pixels()[0] == 0x123456 && p.pixels()[p.pixels().len() - 1] == 0x123456
+    assert !draw_with_test_font(mut p, mut t)
+}
+
+test "S008 a message covers the last rows until it is hidden" {
+    let t = terminal_with(4, 6, "AAAA\r\nAAAA\r\nAAAA\r\nAAAA\r\nAAAA\r\nAAAA")
+    let p = test_painter(4, 6)
+    assert draw_with_test_font(mut p, mut t)
+    let before = p.pixels().to_vec()
+    // Six characters need two rows of four, the last ones.
+    p.show_notice("AAA AA")
+    assert draw_with_test_font(mut p, mut t)
+    let width = p.layout().width
+    let first = (1 + 4 * TEST_CELL_HEIGHT) * width
+    assert p.pixels()[0..first] == before[0..first]
+    assert p.pixels()[first] == test_theme().notice
+    assert p.pixels()[p.pixels().len() - 1] == test_theme().notice
+    // Text that changes below it does not come through.
+    t.feed(std.bytes.of_str("\r\u{1b}[41mbbbb"))
+    assert draw_with_test_font(mut p, mut t)
+    assert p.pixels()[p.pixels().len() - 1 - width * 2] == test_theme().notice
+    assert p.hide_notice() && !p.hide_notice()
+    assert draw_with_test_font(mut p, mut t)
+    assert p.pixels()[first] == 0
 }

@@ -14,9 +14,12 @@ pub linear struct Session {
     priv font_file: larp.platform.FontFile
     /// The scale the font was opened for.
     priv scale: u64
-    priv settings: larp.core.Settings
-    /// The theme's value in logical pixels.
-    priv padding: u64
+    priv configuration: Configuration
+    /// Where the files of the user are.
+    priv folder: str
+    priv files: larp.platform.FileWatcher
+    /// When changed files are to be read.
+    priv reload_at: Option<u64>
     pub terminal: larp.core.Terminal
     priv painter: larp.render.Painter
     /// What the wheel or the touchpad moved beyond whole rows.
@@ -36,10 +39,10 @@ pub struct Problem { pub message: str }
 
 /// Opens a terminal and stays until the window or the program ends. Gives the exit status.
 priv fn run_session(
-    program: [str], move settings: larp.core.Settings, move theme: larp.core.Theme
+    program: [str], move configuration: Configuration, folder: str
 ) -> u8 needs { larp.platform.Desktop } {
     try {
-        let session = open_session(program, move settings, move theme)?
+        let session = open_session(program, move configuration, folder)?
         let status = run_loop(mut session)
         close_session(move session)
         status
@@ -51,16 +54,21 @@ priv fn run_session(
     }
 }
 
+/// Without a program it is the shell. Changes of the files in `folder` apply at once.
 pub fn open_session(
-    program: [str], move settings: larp.core.Settings, move theme: larp.core.Theme
+    program: [str], move configuration: Configuration, folder: str
 ) -> Session needs { larp.platform.Desktop } fails { Problem } {
+    let settings = configuration.settings.clone()
+    let theme = configuration.theme.clone()
     // The program comes first, so that it starts while the window is being set up. It learns the
     // right size as soon as the window has one.
     let guess = larp.platform.Size {
         columns: settings.columns, rows: settings.rows, width: 0, height: 0
     }
-    let shell = try { larp.platform.start_command(program, guess)? } catch {
-        larp.platform.StartError { message } => fail Problem { message }
+    let shell = if program.is_empty() { start_shell(mut configuration, guess)? } else {
+        try { larp.platform.start_command(program, guess)? } catch {
+            larp.platform.StartError { message } => fail Problem { message }
+        }
     }
     errdefer larp.platform.Shell.close(move shell)
     let window = try { larp.platform.open_window("LARP")? } catch {
@@ -82,24 +90,45 @@ pub fn open_session(
     let font = try {
         larp.platform.open_font(font_file, font_pixels(settings.font_size, scale))?
     } catch { larp.platform.FontError { message } => fail Problem { message } }
-    let padding = theme.padding
-    let layout = lay_out(mut window, font.cell(), settings, padding)
+    let layout = lay_out(mut window, font.cell(), settings, theme)
     let terminal = larp.core.Terminal.with_history(
         layout.columns(), layout.rows(), settings.history
     )
+    terminal.use_theme(theme)
     let painter = larp.render.Painter.new(layout, move theme)
     shell.resize(size_of(layout, terminal))
-    Session {
-        shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
-        part_of_row: 0.0
+    let files = larp.platform.new_file_watcher()
+    let _ = waiter.add_files(files)
+    watch_configuration(files, folder, settings.theme)
+    let s = Session {
+        shell, window, waiter, font, font_file, scale, configuration, terminal, painter
+        folder: folder.clone(), files, reload_at: .None, part_of_row: 0.0
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
         frames: 0
+    }
+    show_mistakes(mut s)
+    s
+}
+
+/// The shell of the settings, or the user's own if that one cannot be started.
+priv fn start_shell(mut c: Configuration, size: larp.platform.Size) -> larp.platform.Shell
+    needs { larp.platform.Desktop } fails { Problem } {
+    let wanted = c.settings.shell.clone()
+    if !wanted.is_empty() {
+        match try larp.platform.start_command([wanted], size) {
+            .Ok(shell) => return shell
+            .Err(e) => c.mistakes.push("The shell of the settings does not start: ${e.message}")
+        }
+    }
+    try { larp.platform.start_command([larp.platform.default_shell()], size)? } catch {
+        larp.platform.StartError { message } => fail Problem { message }
     }
 }
 
 pub fn close_session(move s: Session) needs { larp.platform.Desktop } {
-    let Session { shell, window, waiter, font, .. } = move s
+    let Session { shell, window, waiter, font, files, .. } = move s
     waiter.close()
+    files.close()
     font.close()
     window.close()
     shell.close()
@@ -127,9 +156,9 @@ priv fn font_pixels(points: f64, scale: u64) -> f64 {
 
 priv fn lay_out(
     mut window: larp.platform.Window, cell: larp.platform.CellSize
-    settings: larp.core.Settings, padding: u64
+    settings: larp.core.Settings, theme: larp.core.Theme
 ) -> larp.render.Layout {
-    let margin = padding * window.scale() / larp.platform.SCALE_ONE
+    let margin = theme.padding * window.scale() / larp.platform.SCALE_ONE
     window.set_natural_size(
         settings.columns * cell.width + margin * 2, settings.rows * cell.height + margin * 2
     )
@@ -166,28 +195,38 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
             .KeyPressed { press } => press_key(mut s, press)
             .WheelTurned { parts } => {
                 let notches = parts.to_f64() / larp.platform.NOTCH.to_f64()
-                scroll(mut s, notches * s.settings.wheel_rows.to_f64())
+                scroll(mut s, notches * s.configuration.settings.wheel_rows.to_f64())
             }
             .Swiped { pixels } => scroll(mut s, pixels / s.font.cell().height.to_f64())
         }
     }
     // Once for all events, because dragging the edge of the window brings many.
     if is_resized { adapt_to_window(mut s) }
+    reload_if_due(mut s)
     s.shell.send_rest()
     let has_more = read_output(mut s)
     if s.window.can_show() { show_frame(mut s) }
     if !has_more && s.frames > 0 { s.window.prepare_keyboard() }
     s.waiter.follow_input(s.shell)
     let is_waiting = s.window.prepare_wait()
-    let time = if has_more || !is_waiting { 0 } else { time_to_wait(s.window, longest_wait) }
+    let time = if has_more || !is_waiting { 0 } else {
+        time_to_wait(earlier(s.window.next_deadline(), s.reload_at), longest_wait)
+    }
     let ready = s.waiter.wait(time)
     if is_waiting { s.window.finish_wait(ready.window) }
+    if ready.files { note_file_change(mut s) }
     if ready.ended { .Some(s.shell.exit_status() ?? 0) } else { .None }
 }
 
-/// Milliseconds until something is due, at most `longest`, which may be negative for no limit.
-priv fn time_to_wait(window: larp.platform.Window, longest: i32) -> i32 {
-    let .Some(deadline) = window.next_deadline() else { return longest }
+priv fn earlier(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    .Some(std.num.min(x, y))
+}
+
+/// Milliseconds until `due`, at most `longest`, which may be negative for no limit.
+priv fn time_to_wait(due: Option<u64>, longest: i32) -> i32 {
+    let .Some(deadline) = due else { return longest }
     let now = std.perf.now_ns()
     // Rounded up, or LARP would wake up just before the time and find nothing to do.
     let rest = if deadline > now { (deadline - now + 999999) / 1000000 } else { 0 }
@@ -214,14 +253,16 @@ priv fn read_output(mut s: Session) -> bool needs { larp.platform.Desktop } {
 priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
     if s.window.scale() != s.scale {
         s.scale = s.window.scale()
-        let pixels = font_pixels(s.settings.font_size, s.scale)
+        let pixels = font_pixels(s.configuration.settings.font_size, s.scale)
         let opened = try larp.platform.open_font(s.font_file, pixels)
         if move opened is .Ok(font) {
             let old = std.mem.replace(mut s.font, move font)
             old.close()
         }
     }
-    let layout = lay_out(mut s.window, s.font.cell(), s.settings, s.padding)
+    let layout = lay_out(
+        mut s.window, s.font.cell(), s.configuration.settings, s.configuration.theme
+    )
     if layout == s.painter.layout() { return }
     s.painter.set_layout(layout)
     s.terminal.resize(layout.columns(), layout.rows())

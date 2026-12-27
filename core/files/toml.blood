@@ -1,0 +1,272 @@
+// Reads the part of TOML that LARP's files use (ADR 0005): tables, strings, whole and decimal
+// numbers, true and false, and lists of strings. Everything else is an error that says so. The
+// input may come from anywhere, because themes are shared.
+namespace larp.core
+
+@derive(Eq, Show)
+pub enum Value {
+    Text { text: str }
+    Whole { number: i64 }
+    Decimal { number: f64 }
+    Flag { on: bool }
+    Texts { texts: Vec<str> }
+}
+
+/// One line `key = value`. `name` includes the table, as in `cursor.color`.
+@derive(Eq, Show)
+pub struct Entry { pub name: str, pub value: Value, pub line: u64 }
+
+/// What is wrong in a file, for the person who wrote it.
+@derive(Eq, Show)
+pub struct Mistake { pub line: u64, pub message: str }
+
+/// Larger files are refused before they are read.
+pub const MAX_FILE: u64 = 262144
+
+priv struct TomlReader { text: std.bytes.Bytes, at: u64, line: u64 }
+
+/// All entries, or the first mistake if the text is not valid.
+pub fn read_toml(text: str) -> Vec<Entry> fails { Mistake } {
+    let r = TomlReader { text: std.bytes.Bytes.from_vec(std.bytes.of_str(text)), at: 0, line: 1 }
+    // Some editors put a mark at the start of a file.
+    if r.text.len() >= 3 && r.peek() == 0xef { r.at = 3 }
+    let entries: Vec<Entry> = []
+    let tables: std.Set<str> = std.Set.new()
+    let names: std.Set<str> = std.Set.new()
+    let table: str = ""
+    loop {
+        skip_blank_lines(mut r)?
+        if r.at >= r.text.len() { return entries }
+        let line = r.line
+        if r.peek() == '[' {
+            r.at = r.at + 1
+            if r.peek() == '[' { fail mistake(r, "lists of tables are not supported") }
+            table = read_name(mut r)?
+            if r.peek() != ']' { fail mistake(r, "] is missing after the name of the table") }
+            r.at = r.at + 1
+            if !tables.insert(table.clone()) {
+                fail Mistake { line, message: "the table [$table] is there twice" }
+            }
+        } else {
+            let key = read_name(mut r)?
+            if r.peek() != '=' { fail mistake(r, "= is missing after $key") }
+            r.at = r.at + 1
+            skip_spaces(mut r)
+            let name = if table.is_empty() { key } else { "$table.$key" }
+            let value = read_value(mut r)?
+            if !names.insert(name.clone()) {
+                fail Mistake { line, message: "$name is set twice" }
+            }
+            entries.push(Entry { name, value, line })
+        }
+        end_line(mut r)?
+    }
+}
+
+priv fn mistake(r: TomlReader, message: str) -> Mistake {
+    Mistake { line: r.line, message: message.clone() }
+}
+
+/// The next byte, or zero at the end. A zero in the text itself is never valid anyway.
+priv fn TomlReader.peek(r: TomlReader) -> u8 {
+    if r.at < r.text.len() { r.text.byte(r.at) } else { 0 }
+}
+
+priv fn skip_spaces(mut r: TomlReader) {
+    while r.peek() == ' ' || r.peek() == 9 { r.at = r.at + 1 }
+}
+
+priv fn skip_comment(mut r: TomlReader) {
+    skip_spaces(mut r)
+    if r.peek() != '#' { return }
+    while r.at < r.text.len() && r.peek() != 10 { r.at = r.at + 1 }
+}
+
+/// Skips everything between two values: spaces, comments and line breaks.
+priv fn skip_blank_lines(mut r: TomlReader) fails { Mistake } {
+    loop {
+        skip_comment(mut r)
+        if r.peek() == 13 {
+            r.at = r.at + 1
+            if r.peek() != 10 { fail mistake(r, "a control character is not allowed here") }
+        }
+        if r.peek() != 10 { return }
+        r.at = r.at + 1
+        r.line = r.line + 1
+    }
+}
+
+priv fn end_line(mut r: TomlReader) fails { Mistake } {
+    skip_comment(mut r)
+    if r.at < r.text.len() && r.peek() != 10 && r.peek() != 13 {
+        fail mistake(r, "there is something after the end of the value")
+    }
+}
+
+/// The name of a key or a table.
+priv fn read_name(mut r: TomlReader) -> str fails { Mistake } {
+    skip_spaces(mut r)
+    if r.peek() == '"' || r.peek() == 39 { fail mistake(r, "names in quotes are not supported") }
+    let from = r.at
+    loop {
+        let b = r.peek()
+        if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-') { break }
+        r.at = r.at + 1
+    }
+    if r.at == from { fail mistake(r, "a name is expected here") }
+    let name = piece(r, from, r.at)
+    skip_spaces(mut r)
+    if r.peek() == '.' { fail mistake(r, "names with a dot are not supported, use [tables]") }
+    name
+}
+
+priv fn piece(r: TomlReader, from: u64, to: u64) -> str {
+    std.bytes.to_str(r.text.view_of()[from..to]) ?? ""
+}
+
+priv fn read_value(mut r: TomlReader) -> Value fails { Mistake } {
+    match r.peek() {
+        '"' | 39 => .Text { text: read_text(mut r)? }
+        '[' => read_list(mut r)?
+        '{' => fail mistake(r, "tables in braces are not supported")
+        0 | 10 | 13 | '#' => fail mistake(r, "the value is missing")
+        _ => read_word(mut r)?
+    }
+}
+
+priv fn read_list(mut r: TomlReader) -> Value fails { Mistake } {
+    r.at = r.at + 1
+    let texts: Vec<str> = []
+    loop {
+        skip_blank_lines(mut r)?
+        if r.peek() == ']' { break }
+        if r.peek() != '"' && r.peek() != 39 {
+            fail mistake(r, "a list may only hold texts in quotes")
+        }
+        texts.push(read_text(mut r)?)
+        skip_blank_lines(mut r)?
+        if r.peek() == ']' { break }
+        if r.peek() != ',' { fail mistake(r, "a comma or ] is missing in the list") }
+        r.at = r.at + 1
+    }
+    r.at = r.at + 1
+    .Texts { texts }
+}
+
+/// Numbers, true and false.
+priv fn read_word(mut r: TomlReader) -> Value fails { Mistake } {
+    let from = r.at
+    loop {
+        let b = r.peek()
+        let belongs = std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == '+' || b == '.'
+            || b == ':'
+        if !belongs { break }
+        r.at = r.at + 1
+    }
+    let word = piece(r, from, r.at)
+    if word == "true" { return .Flag { on: true } }
+    if word == "false" { return .Flag { on: false } }
+    if number_from(word) is .Some(value) { return value }
+    if word.is_empty() { fail mistake(r, "this is not a value") }
+    fail mistake(r, "$word is not a value LARP can read; texts need quotes")
+}
+
+/// TOML allows a sign, `_` between digits, and no zeros at the start.
+priv fn number_from(word: str) -> Option<Value> {
+    let digits: str = ""
+    let whole_digits: u64 = 0
+    let has_point = false
+    let starts_with_zero = false
+    let previous: u8 = 0
+    for i in 0..word.len() {
+        let b = word.byte(i)
+        if b == '-' || b == '+' {
+            if i != 0 { return .None }
+            if b == '-' { digits.push("-") }
+        } else if b == '_' {
+            if !std.text.is_ascii_digit(previous) { return .None }
+        } else if b == '.' {
+            if has_point || !std.text.is_ascii_digit(previous) { return .None }
+            has_point = true
+            digits.push(".")
+        } else {
+            if !std.text.is_ascii_digit(b) { return .None }
+            if !has_point {
+                if whole_digits == 0 { starts_with_zero = b == '0' }
+                whole_digits = whole_digits + 1
+            }
+            digits.push("${(b - '0').to_u64()}")
+        }
+        previous = b
+    }
+    if !std.text.is_ascii_digit(previous) || (starts_with_zero && whole_digits > 1) { return .None }
+    if has_point {
+        let number = try { std.num.parse_f64(digits)? } catch { std.Malformed { .. } => return .None }
+        return .Some(.Decimal { number })
+    }
+    let number = try { std.num.parse_i64(digits)? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    .Some(.Whole { number })
+}
+
+/// A text in double quotes, with escapes, or in single quotes, without.
+priv fn read_text(mut r: TomlReader) -> str fails { Mistake } {
+    let quote = r.peek()
+    r.at = r.at + 1
+    let out = std.bytes.Bytes.new()
+    loop {
+        let b = r.peek()
+        if r.at >= r.text.len() || b == 10 || b == 13 {
+            fail mistake(r, "the quote at the end of the text is missing")
+        }
+        r.at = r.at + 1
+        if b == quote { break }
+        if (b < 0x20 && b != 9) || b == 0x7f {
+            fail mistake(r, "a control character is not allowed here")
+        }
+        if b == 92 && quote == '"' { read_escape(mut r, mut out)? } else { out.push_byte(b) }
+    }
+    if out.is_empty() && r.peek() == quote {
+        fail mistake(r, "texts over several lines are not supported")
+    }
+    out.to_str() ?? ""
+}
+
+/// What follows a backslash.
+priv fn read_escape(mut r: TomlReader, mut out: std.bytes.Bytes) fails { Mistake } {
+    let kind = r.peek()
+    r.at = r.at + 1
+    match kind {
+        '"' | 92 => out.push_byte(kind)
+        'n' => out.push_byte(10)
+        't' => out.push_byte(9)
+        'r' => out.push_byte(13)
+        'b' => out.push_byte(8)
+        'f' => out.push_byte(12)
+        'u' | 'U' => {
+            let c: u32 = 0
+            for _ in 0..(if kind == 'u' { 4u64 } else { 8 }) {
+                let .Some(digit) = hex_digit(r.peek()) else {
+                    fail mistake(r, "a character after a backslash is not complete")
+                }
+                if c > 0xfffffff { fail mistake(r, "there is no such character") }
+                c = c * 16 + digit
+                r.at = r.at + 1
+            }
+            if c > 0x10ffff || (c >= 0xd800 && c < 0xe000) {
+                fail mistake(r, "there is no such character")
+            }
+            push_utf8(mut out, c)
+        }
+        _ => fail mistake(r, "this character may not follow a backslash")
+    }
+}
+
+priv fn hex_digit(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a').to_u32() + 10) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A').to_u32() + 10) }
+    .None
+}

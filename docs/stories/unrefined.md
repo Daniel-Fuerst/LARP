@@ -9,3 +9,5 @@ Ideas and open points that are not stories yet. A refined entry becomes a story 
 - Input methods for Japanese, Chinese and others (`text-input-v3`).
 - Follow the desktop's light or dark mode; needs D-Bus or another way to learn it (ADR 0005).
 - Desktop file, icon and an Arch package.
+- A theme that builds on `larp-light` or another theme, for example with `base = "larp-light"`.
+- Settings for the size of a new window and for the rows that one notch of the wheel moves.

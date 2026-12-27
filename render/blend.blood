@@ -48,11 +48,26 @@ priv fn mix(text: u32, background: u32, amount: u32) -> u32 {
 @inline(always)
 priv fn divide_by_255(n: u32) -> u32 { (n + 127) / 255 }
 
-@inline(always)
-priv fn blend_line(mut line: [u32], mask: [u8], b: Blend) {
-    let i: u64 = 0
-    for pixel in mut line {
-        pixel = b.mixtures[mask[i].to_u64()]
-        i = i + 1
+/// A part of the window in pixels.
+@derive(Copy)
+priv struct Area { left: u64, top: u64, width: u64, height: u64 }
+
+/// Paints an image into `pixels`, a picture that is `line` pixels wide. The image has `stride` bytes
+/// in each line, of which the first `area.width` are shown. It only knows these three pieces of
+/// memory, so the compiler need not read their addresses again for every line.
+@inline(never)
+priv fn blend_image(
+    mut pixels: Vec<u32>, line: u64, area: Area, mask: [u8], stride: u64, b: Blend
+) {
+    for y in 0..area.height {
+        let to = (area.top + y) * line + area.left
+        let from = y * stride
+        let covers = mask[from..from + area.width]
+        let part = pixels.items.slice_mut(to, to + area.width)
+        let i: u64 = 0
+        for pixel in mut part {
+            pixel = b.mixtures[covers[i].to_u64()]
+            i = i + 1
+        }
     }
 }

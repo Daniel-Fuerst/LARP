@@ -1,0 +1,58 @@
+namespace larp.core
+
+priv fn colour_replies(mut t: Terminal, input: [u8]) -> str {
+    t.clear_replies()
+    t.feed(input)
+    std.bytes.to_str(t.replies()) ?? "?"
+}
+
+test "S008 programs change colours for this terminal" {
+    let t = Terminal.new(4, 2)
+    let version = t.colour_version()
+    let red = Style { foreground: .Palette { number: 1 }, ..Style.plain() }
+    t.feed(b"\x1b]4;1;rgb:12/34/56;200;#fff\x07\x1b]10;#010203\x1b\\\x1b]12;rgb:f/0/0\x07")
+    assert t.colour_version() != version
+    assert t.text_colour(red) == 0x123456
+    assert t.text_colour(Style { foreground: .Palette { number: 200 }, ..Style.plain() }) == 0xf0f0f0
+    assert t.text_colour(Style.plain()) == 0x010203
+    assert t.text_colour(Style { bold: true, ..Style.plain() }) == 0x010203
+    assert t.cursor_colour() == 0xff0000
+    // Several values set the colours that follow.
+    t.feed(b"\x1b]10;#111111;#222222;#333333;#444444\x07")
+    assert t.window_colour() == 0x222222 && t.cursor_colour() == 0x333333
+    // Another theme leaves them alone, but reaches the others.
+    t.use_theme(light_theme())
+    assert t.window_colour() == 0x222222
+    assert t.text_colour(Style { foreground: .Palette { number: 2 }, ..Style.plain() })
+        == light_theme().ansi[2]
+    t.feed(b"\x1b]104;1\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07")
+    assert t.text_colour(red) == light_theme().ansi[1]
+    assert t.window_colour() == light_theme().background
+    t.feed(b"\x1b]4;1;#123456\x07\x1b]104\x07")
+    assert t.text_colour(red) == light_theme().ansi[1]
+    t.feed(b"\x1b]11;#123456\x07\x1bc")
+    assert t.window_colour() == light_theme().background
+}
+
+test "S008 programs can ask for colours" {
+    let t = Terminal.new(4, 2)
+    t.feed(b"\x1b]4;7;rgb:1234/5678/9abc\x07")
+    assert colour_replies(mut t, b"\x1b]4;7;?\x07") == "\x1b]4;7;rgb:1212/5656/9a9a\x07"
+    assert colour_replies(mut t, b"\x1b]11;?\x1b\\") == "\x1b]11;rgb:1616/1818/1d1d\x1b\\"
+    assert colour_replies(mut t, b"\x1b]10;?;?\x07")
+        == "\x1b]10;rgb:d5d5/d9d9/e3e3\x07\x1b]11;rgb:1616/1818/1d1d\x07"
+}
+
+test "S008 commands that make no sense change nothing and get no answer" {
+    let t = Terminal.new(4, 2)
+    let version = t.colour_version()
+    for input in [
+        "4", "4;", "4;256;?", "4;1", "4;1;red", "4;x;?", "10;", "10;rgb:1/2", "10;rgb:1/2/3/4"
+        "10;#12", "10;#1234567", "10;rgb:12345/1/1", "10;rgb:g/1/1", "10;rgb://", "99999999;?", ""
+        "4;99999999999999999999;?", "104;999"
+    ] {
+        t.feed(std.bytes.of_str("\u{1b}]$input\u{7}"))
+        std.r#test.assert_eq(input, t.colour_version(), version)
+        std.r#test.assert_eq(input, t.replies().len(), 0)
+    }
+}

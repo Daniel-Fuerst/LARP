@@ -57,6 +57,7 @@ pub struct Terminal {
     priv is_view_changed: bool
     /// Answers that the program has not received yet.
     priv replies: std.bytes.Bytes
+    priv colours: Colours
 }
 
 /// Larger sizes than any display has. They keep a wrong size from using up the memory.
@@ -89,7 +90,7 @@ pub fn Terminal.with_history(columns: u64, rows: u64, limit: u64) -> Terminal {
         tab_stops: Vec.filled<bool>(w, false), charsets: home.charsets, last_character: 0
         origin: false, wraps: true, inserts: false, feeds_new_line: false, shows_cursor: true
         sends_cursor_keys: false, scrolled: 0, is_view_changed: false
-        replies: std.bytes.Bytes.with_capacity(MAX_REPLIES)
+        replies: std.bytes.Bytes.with_capacity(MAX_REPLIES), colours: new_colours(dark_theme())
     }
     set_default_tab_stops(mut t)
     t
@@ -150,6 +151,7 @@ pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
             .Control(b) => run_control(mut t, b)
             .Escape => run_escape(mut t)
             .Csi => run_csi(mut t)
+            .Command => run_command(mut t)
         }
     }
 }

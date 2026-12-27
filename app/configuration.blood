@@ -1,0 +1,145 @@
+// The files of the user: reading them, and applying changes to the open window. Mistakes never keep
+// LARP from starting. They are shown and leave the default or the last state that worked.
+namespace larp.app
+
+pub struct Configuration {
+    pub settings: larp.core.Settings
+    pub theme: larp.core.Theme
+    /// What is wrong in the files: file, line and explanation.
+    pub mistakes: Vec<str>
+    /// The files as they were read, to notice whether they changed.
+    priv settings_text: str
+    priv theme_text: str
+}
+
+/// What counts without any files.
+pub fn default_configuration() -> Configuration {
+    Configuration {
+        settings: larp.core.default_settings(), theme: larp.core.dark_theme(), mistakes: []
+        settings_text: "", theme_text: ""
+    }
+}
+
+/// Reads both files. `last` stays where a file cannot be used.
+pub fn read_configuration(folder: str, last: Configuration) -> Configuration
+    needs { larp.platform.Native } {
+    let c = last.clone()
+    c.mistakes = []
+    if folder.is_empty() { return c }
+    read_settings_file(mut c, "$folder/larp.toml")
+    read_theme_file(mut c, folder)
+    c
+}
+
+priv fn read_settings_file(mut c: Configuration, path: str) needs { larp.platform.Native } {
+    match larp.platform.read_small_file(path, larp.core.MAX_FILE) {
+        .Missing => {
+            c.settings = larp.core.default_settings()
+            c.settings_text = ""
+        }
+        .Unreadable { reason } => c.mistakes.push("$path: $reason")
+        .Text { text } => {
+            try {
+                let read = larp.core.read_settings(text)?
+                c.settings = read.settings
+                note_mistakes(mut c, path, read.mistakes)
+            } catch {
+                larp.core.Mistake { line, message } => note_unused(mut c, path, line, message)
+            }
+            c.settings_text = text
+        }
+    }
+}
+
+priv fn read_theme_file(mut c: Configuration, folder: str) needs { larp.platform.Native } {
+    let name = c.settings.theme
+    if larp.core.built_in_theme(name) is .Some(theme) {
+        c.theme = theme
+        c.theme_text = ""
+        return
+    }
+    let shown = larp.core.shortened(name)
+    if name.contains("/") || name.starts_with(".") {
+        c.mistakes.push("$folder/larp.toml: a theme is named without folders, not \"$shown\"")
+        return
+    }
+    let path = theme_path(folder, name)
+    match larp.platform.read_small_file(path, larp.core.MAX_FILE) {
+        .Missing => c.mistakes.push("There is no theme \"$shown\": $path is missing")
+        .Unreadable { reason } => c.mistakes.push("$path: $reason")
+        .Text { text } => {
+            try {
+                let read = larp.core.read_theme(text)?
+                c.theme = read.theme
+                note_mistakes(mut c, path, read.mistakes)
+            } catch {
+                larp.core.Mistake { line, message } => note_unused(mut c, path, line, message)
+            }
+            c.theme_text = text
+        }
+    }
+}
+
+priv fn theme_path(folder: str, name: str) -> str { "$folder/themes/$name.toml" }
+
+priv fn note_mistakes(mut c: Configuration, path: str, mistakes: Vec<larp.core.Mistake>) {
+    for m in mistakes { c.mistakes.push("$path:${m.line}: ${m.message}") }
+}
+
+priv fn note_unused(mut c: Configuration, path: str, line: u64, message: str) {
+    c.mistakes.push("$path:$line: $message. This file is not used.")
+}
+
+/// All mistakes as one message for the window.
+priv fn mistakes_text(mistakes: Vec<str>) -> str {
+    let shown = std.num.min(mistakes.len(), 6)
+    let text = std.text.join(mistakes[0..shown].to_vec(), "\n")
+    if mistakes.len() > shown { text.push("\nand ${mistakes.len() - shown} more") }
+    text
+}
+
+// The open window
+
+/// Editors save in several steps, for example by moving the old file away first. LARP reads the
+/// files once nothing happened for this long, in nanoseconds.
+priv const QUIET_TIME: u64 = 50000000
+
+/// Watches the folders for new files, and the files themselves because they may be links.
+priv fn watch_configuration(w: larp.platform.FileWatcher, folder: str, theme: str)
+    needs { larp.platform.System } {
+    if folder.is_empty() { return }
+    for path in [
+        folder.clone(), "$folder/themes", "$folder/larp.toml", theme_path(folder, theme)
+    ] { let _ = w.watch(path) }
+}
+
+/// A watched file changed. It is read a little later.
+priv fn note_file_change(mut s: Session) needs { larp.platform.Desktop } {
+    s.files.clear()
+    s.reload_at = .Some(std.perf.now_ns() + QUIET_TIME)
+}
+
+priv fn reload_if_due(mut s: Session) needs { larp.platform.Desktop } {
+    let .Some(time) = s.reload_at else { return }
+    if std.perf.now_ns() < time { return }
+    s.reload_at = .None
+    let new = read_configuration(s.folder, s.configuration)
+    watch_configuration(s.files, s.folder, new.settings.theme)
+    let is_same = new.settings_text == s.configuration.settings_text
+        && new.theme_text == s.configuration.theme_text
+        && new.mistakes == s.configuration.mistakes
+        && new.settings.theme == s.configuration.settings.theme
+    if is_same { return }
+    s.configuration = new
+    s.terminal.use_theme(s.configuration.theme)
+    s.painter.use_theme(s.configuration.theme.clone())
+    adapt_to_window(mut s)
+    show_mistakes(mut s)
+}
+
+priv fn show_mistakes(mut s: Session) needs { std.sys.Stdio } {
+    let _ = s.painter.hide_notice()
+    if s.configuration.mistakes.is_empty() { return }
+    for m in s.configuration.mistakes { larp.platform.print_error(m) }
+    s.painter.show_notice(mistakes_text(s.configuration.mistakes))
+}

@@ -18,6 +18,8 @@ priv enum Event {
     /// A complete sequence. Its parts are in the parser until the next call.
     Escape
     Csi
+    /// The text of an operating system command, without its start and end.
+    Command
 }
 
 priv struct Parser {
@@ -34,7 +36,16 @@ priv struct Parser {
     is_full: bool
     /// Bit `i` is set if a colon, not a semicolon, stands before parameter `i`.
     colons: u32
+    /// The text of an operating system command.
+    text: std.bytes.Bytes
+    is_text_too_long: bool
+    /// `ESC` ended the text. If a backslash follows, the command is complete.
+    has_command: bool
+    ends_with_bell: bool
 }
+
+/// Longer commands are dropped.
+priv const MAX_COMMAND: u64 = 4096
 
 priv const GROUND: u8 = 0
 priv const ESCAPE: u8 = 1
@@ -43,7 +54,7 @@ priv const CSI_ENTRY: u8 = 3
 priv const CSI_PARAMETER: u8 = 4
 priv const CSI_INTERMEDIATE: u8 = 5
 priv const CSI_IGNORE: u8 = 6
-/// Operating system command. Its content is skipped until S016 needs it.
+/// Operating system command.
 priv const COMMAND_STRING: u8 = 7
 /// Device control and other strings, which do not end with the bell.
 priv const OTHER_STRING: u8 = 8
@@ -58,6 +69,9 @@ priv const FINISH_CSI: u8 = 6
 priv const CLEAR: u8 = 7
 /// The byte belongs to a character, so the sequence is dropped and the byte read again as text.
 priv const READ_AS_TEXT: u8 = 8
+priv const START_COMMAND: u8 = 9
+priv const COLLECT_TEXT: u8 = 10
+priv const FINISH_COMMAND: u8 = 11
 
 /// For every state and byte: the action in the upper four bits, the next state in the lower four.
 priv const TRANSITIONS: [u8; 2304] = build_transitions()
@@ -77,8 +91,10 @@ priv fn to(action: u8, state: u8) -> u8 { (action << 4) | state }
 priv fn transition(state: u8, b: u8) -> u8 {
     if b == 0x1b { return to(CLEAR, ESCAPE) }
     if b == 0x18 || b == 0x1a { return to(SKIP, GROUND) }
-    if state == COMMAND_STRING || state == OTHER_STRING {
-        return to(SKIP, if state == COMMAND_STRING && b == 0x07 { GROUND } else { state })
+    if state == OTHER_STRING { return to(SKIP, state) }
+    if state == COMMAND_STRING {
+        if b == 0x07 { return to(FINISH_COMMAND, GROUND) }
+        return to(if b < 0x20 || b == 0x7f { SKIP } else { COLLECT_TEXT }, state)
     }
     if b < 0x20 { return to(RUN_CONTROL, state) }
     if b == 0x7f { return to(SKIP, state) }
@@ -100,7 +116,7 @@ priv fn transition(state: u8, b: u8) -> u8 {
 priv fn after_escape(b: u8) -> u8 {
     if b < 0x30 { return to(COLLECT_INTERMEDIATE, ESCAPE_INTERMEDIATE) }
     if b == '[' { return to(CLEAR, CSI_ENTRY) }
-    if b == ']' { return to(SKIP, COMMAND_STRING) }
+    if b == ']' { return to(START_COMMAND, COMMAND_STRING) }
     if b == 'P' || b == 'X' || b == '^' || b == '_' { return to(SKIP, OTHER_STRING) }
     to(FINISH_ESCAPE, GROUND)
 }
@@ -109,6 +125,8 @@ priv fn new_parser() -> Parser {
     Parser {
         state: GROUND, utf8: Utf8Reader {}, marker: 0, intermediate: 0, final: 0
         parameters: [0; 32], count: 0, is_full: false, colons: 0
+        text: std.bytes.Bytes.with_capacity(MAX_COMMAND), is_text_too_long: false
+        has_command: false, ends_with_bell: false
     }
 }
 
@@ -181,6 +199,7 @@ priv fn Parser.clear(mut p: Parser) {
 /// Takes one byte through the table. Returns `.End` if there is nothing to act on yet.
 @inline(always)
 priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
+    let was_command = p.state == COMMAND_STRING
     let entry = TRANSITIONS[p.state.to_u64() * 256 + b.to_u64()]
     p.state = entry & 15
     let action = entry >> 4
@@ -193,9 +212,19 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
         return .Control(b)
     } else if action == CLEAR {
         p.clear()
+        p.has_command = was_command
     } else if action == FINISH_ESCAPE {
         p.final = b
-        return .Escape
+        if b != 92 || !p.has_command { return .Escape }
+        p.has_command = false
+        return p.finish_command(false)
+    } else if action == COLLECT_TEXT {
+        if p.text.len() < MAX_COMMAND { p.text.push_byte(b) } else { p.is_text_too_long = true }
+    } else if action == START_COMMAND {
+        p.text.clear()
+        p.is_text_too_long = false
+    } else if action == FINISH_COMMAND {
+        return p.finish_command(true)
     } else if action == COLLECT_MARKER {
         p.marker = b
     } else if action == COLLECT_INTERMEDIATE {
@@ -204,6 +233,11 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
         p.intermediate = if p.intermediate == 0 { b } else { 0xff }
     }
     .End
+}
+
+priv fn Parser.finish_command(mut p: Parser, with_bell: bool) -> Event {
+    p.ends_with_bell = with_bell
+    if p.is_text_too_long { .End } else { .Command }
 }
 
 @inline(always)

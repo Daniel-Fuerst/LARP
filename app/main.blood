@@ -21,7 +21,6 @@ priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
 }
 
 priv fn open(command: [str]) -> u8 needs { larp.platform.Desktop } {
-    let program = command.to_vec()
-    if program.is_empty() { program.push(larp.platform.default_shell()) }
-    run_session(program, larp.core.default_settings(), larp.core.dark_theme())
+    let folder = larp.platform.config_folder()
+    run_session(command, read_configuration(folder, default_configuration()), folder)
 }

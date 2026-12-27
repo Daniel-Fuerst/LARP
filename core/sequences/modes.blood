@@ -78,6 +78,7 @@ priv fn reset(mut t: Terminal) {
     t.feeds_new_line = false
     t.last_character = 0
     set_default_tab_stops(mut t)
+    return_all_colours(mut t.colours)
     move_cursor(mut t, 0, 0)
     clear_rows(mut t.hidden_grid, 0, t.rows, BLANK)
     erase_rows(mut t, 0, t.rows)

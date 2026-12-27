@@ -44,6 +44,9 @@ waits longer than that.
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
 | `grid.blood` | Cells of one screen and its history: erase, insert, delete, scroll |
+| `files/` | The TOML reader; `values.blood` takes declared values out of a file |
+| `theme.blood`, `settings.blood` | Every theme value and every setting, declared once in `theme_from` and `settings_from` |
+| `colours.blood` | The colours that count now: the theme's, or what a program chose |
 | `history.blood` | The view into the history, and emptying it |
 | `shortcuts.blood` | Keys that LARP acts on itself |
 | `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
@@ -83,7 +86,20 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 - **`Blends`** works out all 256 mixtures of two colours once and then looks them up, because text and
   background are the same for a whole cell. It keeps the last 64 pairs.
 - **Everything visible comes from `Theme`.** A new element needs values there and in
-  [theming.md](theming.md).
+  [theming.md](theming.md). Colours of the text come from the terminal, because programs can change them;
+  sizes and LARP's own elements come from the painter's theme.
+- **`blend_image`** only knows the memory it works on, not `Painter`. That made drawing 10 % faster.
+
+## Settings and themes
+
+`app/configuration.blood` reads both files at the start and again when they change. `read_settings` and
+`read_theme` in `core` turn text into values and a list of mistakes; only text that is not TOML fails.
+
+- A declared value has a name, a type, a default and a place, all in one line. The names collected while
+  reading find unknown entries and let a test compare the code with the documents.
+- `FileWatcher` watches the folders and the files, because a file can be a link. A change is read after 50 ms
+  without another one, because editors save in several steps.
+- Mistakes go to standard error and to `Painter.show_notice`.
 
 ## The window in `platform`
 
@@ -95,6 +111,7 @@ image, `add_glyph` supplies each one, `draw` repaints the rows that changed and 
 | `events.blood` | How events get from C to Blood |
 | `keyboard.blood` | Key numbers to characters with xkbcommon; dead keys; repetition |
 | `pointer.blood` | Wheel and touchpad: collects what belongs together |
+| `files.blood` | Finds, reads and watches the files of the user |
 | `font.blood`, `font_cache.blood` | Characters from FreeType; which file fontconfig chose |
 | `waiting.blood` | `epoll` |
 | `headless.blood` | A private KWin without a display and hands that press its keys, for tests and measurements |

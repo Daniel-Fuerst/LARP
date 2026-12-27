@@ -1,7 +1,11 @@
-// What the user can choose about how LARP behaves. S008 reads it from a file.
+// What the user can choose about how LARP behaves. How it looks is up to `theme.blood`.
 namespace larp.core
 
 pub struct Settings {
+    /// `larp-dark`, `larp-light`, or the name of a file in the folder of themes.
+    pub theme: str
+    /// Empty for the shell of the user.
+    pub shell: str
     /// Any name fontconfig understands.
     pub font_family: str
     /// In points, as in other programs.
@@ -17,7 +21,37 @@ pub struct Settings {
 
 pub fn default_settings() -> Settings {
     Settings {
-        font_family: "monospace", font_size: 11.0, columns: 100, rows: 30, history: 10000
-        wheel_rows: 3
+        theme: "larp-dark", shell: "", font_family: "monospace", font_size: 11.0, columns: 100
+        rows: 30, history: 10000, wheel_rows: 3
+    }
+}
+
+pub struct SettingsFile { pub settings: Settings, pub mistakes: Vec<Mistake> }
+
+/// Reads settings. Fails only if the text is not valid TOML; other mistakes leave the default.
+pub fn read_settings(text: str) -> SettingsFile fails { Mistake } {
+    let r = new_value_reader(read_toml(text)?)
+    let settings = settings_from(mut r)
+    refuse_unknown(mut r)
+    SettingsFile { settings, mistakes: r.mistakes }
+}
+
+/// The names of all settings, to compare them with `docs/settings.md`.
+pub fn setting_names() -> Vec<str> {
+    let r = new_value_reader([])
+    let _ = settings_from(mut r)
+    r.names
+}
+
+/// Every setting, once.
+priv fn settings_from(mut r: ValueReader) -> Settings {
+    let d = default_settings()
+    Settings {
+        theme: read_words(mut r, "theme", d.theme)
+        shell: read_words(mut r, "shell", d.shell)
+        font_family: read_words(mut r, "font.family", d.font_family)
+        font_size: read_decimal(mut r, "font.size", d.font_size, 4.0, 200.0)
+        history: read_whole(mut r, "scrollback.lines", d.history, 0, MAX_HISTORY)
+        ..d
     }
 }

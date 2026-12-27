@@ -92,6 +92,11 @@ missing. Always measure all benchmarks together, because `-k` builds a smaller p
 | `bench_s007_text_with_history`: like `bench_s001_plain_text` with 10,000 rows of history | 1,075 MB/s |
 | `bench_s007_look_through_history`: one step of the wheel, in a window of 1920x1080 | 0.69 ms |
 
+## Settings and themes (S008)
+
+`bench_s008_settings_and_theme` reads settings and a theme that sets every value: 0.002 ms. The limit is
+1 ms. Finding and opening the files comes on top and is part of the time to the first frame.
+
 ## Drawing (S003)
 
 A window of 1920x1080 with cells of 9x20 pixels, full of coloured text. Measured on 2026-12-27.

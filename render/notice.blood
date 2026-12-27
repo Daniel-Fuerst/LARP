@@ -1,0 +1,46 @@
+// A message of LARP on top of the last rows of the text.
+namespace larp.render
+
+/// Shows a message until `hide_notice`. It covers half of the window at most.
+pub fn Painter.show_notice(mut p: Painter, message: str) {
+    p.notice_text = message.clone()
+    lay_out_notice(mut p)
+    p.is_all_changed = true
+}
+
+/// False if there was none.
+pub fn Painter.hide_notice(mut p: Painter) -> bool {
+    if p.notice_text.is_empty() { return false }
+    p.notice_text = ""
+    p.notice.clear()
+    p.is_all_changed = true
+    true
+}
+
+priv fn lay_out_notice(mut p: Painter) {
+    p.notice = larp.core.message_cells(p.notice_text, p.layout.columns())
+    p.notice.truncate(std.num.max(p.layout.rows() / 2, 1))
+}
+
+/// The first row of the window that the message covers.
+priv fn first_notice_row(p: Painter) -> u64 {
+    p.layout.rows() - std.num.min(p.notice.len(), p.layout.rows())
+}
+
+@inline(never)
+priv fn draw_notice(mut p: Painter) {
+    if p.notice.is_empty() { return }
+    let l = p.layout
+    let first = first_notice_row(p)
+    let background = p.theme.notice
+    let text = p.theme.notice_text
+    let from = std.num.min(top_of(l, first), l.height) * l.width
+    let strip = p.pixels.items.slice_mut(from, l.height * l.width)
+    for pixel in mut strip { pixel = background }
+    for i in 0..p.notice.len() {
+        for column in 0..p.notice[i].len() {
+            let cell = p.notice[i][column]
+            if !cell.is_tail() { paint_cell(mut p, cell, first + i, column, text, background) }
+        }
+    }
+}

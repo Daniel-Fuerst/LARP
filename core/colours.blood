@@ -1,0 +1,105 @@
+// The colours of one terminal. They come from the theme, and programs can change them for this
+// window with the usual sequences. The files of the user never change.
+namespace larp.core
+
+priv struct Colours {
+    /// What the theme says, then what counts now: the 256 colours and those named below.
+    theme: Vec<u32>
+    now: Vec<u32>
+    /// Changed by a program, so another theme does not touch it.
+    is_chosen: Vec<bool>
+    /// Goes up with every change, so that drawing notices.
+    version: u64
+}
+
+priv const COLOUR_TEXT: u64 = 256
+priv const COLOUR_BACKGROUND: u64 = 257
+priv const COLOUR_CURSOR: u64 = 258
+priv const COLOUR_BOLD: u64 = 259
+priv const COLOUR_COUNT: u64 = 260
+
+priv fn new_colours(t: Theme) -> Colours {
+    let c = Colours {
+        theme: Vec.filled<u32>(COLOUR_COUNT, 0), now: [], version: 0
+        is_chosen: Vec.filled<bool>(COLOUR_COUNT, false)
+    }
+    for i in 16u64..256 { c.theme[i] = fixed_colour(i.to_u32()) }
+    c.now = c.theme.clone()
+    set_theme(mut c, t)
+    c
+}
+
+priv fn set_theme(mut c: Colours, t: Theme) {
+    for i in 0u64..16 { c.theme[i] = t.ansi[i] }
+    c.theme[COLOUR_TEXT] = t.text
+    c.theme[COLOUR_BACKGROUND] = t.background
+    c.theme[COLOUR_CURSOR] = t.cursor
+    c.theme[COLOUR_BOLD] = t.bold_text
+    for i in 0..COLOUR_COUNT { if !c.is_chosen[i] { c.now[i] = c.theme[i] } }
+    c.version = c.version + 1
+}
+
+priv fn choose_colour(mut c: Colours, i: u64, colour: u32) {
+    c.is_chosen[i] = true
+    c.now[i] = colour
+    // Whoever chooses a colour for text means bold text too.
+    if i == COLOUR_TEXT { choose_colour(mut c, COLOUR_BOLD, colour) }
+    c.version = c.version + 1
+}
+
+priv fn return_colour(mut c: Colours, i: u64) {
+    c.is_chosen[i] = false
+    c.now[i] = c.theme[i]
+    if i == COLOUR_TEXT { return_colour(mut c, COLOUR_BOLD) }
+    c.version = c.version + 1
+}
+
+priv fn return_all_colours(mut c: Colours) {
+    for i in 0..COLOUR_COUNT { return_colour(mut c, i) }
+}
+
+/// Another theme. What programs changed stays.
+pub fn Terminal.use_theme(mut t: Terminal, theme: Theme) { set_theme(mut t.colours, theme) }
+
+/// Different after any colour changed.
+@inline(always)
+pub fn Terminal.colour_version(t: Terminal) -> u64 { t.colours.version }
+
+@inline(always)
+pub fn Terminal.text_colour(t: Terminal, style: Style) -> u32 {
+    colour_value(t.colours, style.foreground, if style.bold { COLOUR_BOLD } else { COLOUR_TEXT })
+}
+@inline(always)
+pub fn Terminal.background_colour(t: Terminal, style: Style) -> u32 {
+    colour_value(t.colours, style.background, COLOUR_BACKGROUND)
+}
+
+/// The background where there is no text.
+@inline(always)
+pub fn Terminal.window_colour(t: Terminal) -> u32 { t.colours.now[COLOUR_BACKGROUND] }
+@inline(always)
+pub fn Terminal.cursor_colour(t: Terminal) -> u32 { t.colours.now[COLOUR_CURSOR] }
+
+@inline(always)
+priv fn colour_value(c: Colours, colour: Colour, default: u64) -> u32 {
+    match colour {
+        .Default => c.now[default]
+        .Palette { number } => c.now[number.to_u64()]
+        .Rgb { red, green, blue } => rgb(red.to_u32(), green.to_u32(), blue.to_u32())
+    }
+}
+
+@inline(always)
+priv fn rgb(red: u32, green: u32, blue: u32) -> u32 { (red << 16) | (green << 8) | blue }
+
+/// Colours 16 to 255, the same in every terminal: a cube of 6x6x6 colours, then 24 greys.
+priv fn fixed_colour(number: u32) -> u32 {
+    if number >= 232 {
+        let grey = 8 + (number - 232) * 10
+        return rgb(grey, grey, grey)
+    }
+    let n = number - 16
+    rgb(cube_level(n / 36), cube_level(n / 6 % 6), cube_level(n % 6))
+}
+
+priv fn cube_level(step: u32) -> u32 { if step == 0 { 0 } else { 55 + step * 40 } }

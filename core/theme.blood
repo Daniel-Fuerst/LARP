@@ -1,58 +1,109 @@
-// How LARP looks: every colour and size that drawing uses. S008 reads them from files.
+// How LARP looks: every colour and size that drawing uses. Nothing here changes how LARP behaves;
+// that is up to `settings.blood`.
 namespace larp.core
 
-/// Colours are 0xRRGGBB.
+/// Colours are 0xRRGGBB, sizes are logical pixels.
 pub struct Theme {
     pub text: u32
+    /// Bold text without a colour of its own.
+    pub bold_text: u32
     pub background: u32
     /// Colours 0 to 15 of the terminal.
     pub ansi: [u32; 16]
     pub cursor: u32
     /// The character under a block cursor.
     pub cursor_text: u32
-    /// The bar at the right edge that shows the place in the history: its colour, and its width and
-    /// shortest length in logical pixels.
+    pub selection: u32
+    pub selection_text: u32
+    /// The bar at the right edge that shows the place in the history: its colour, its width, and
+    /// its shortest length.
     pub indicator: u32
     pub indicator_width: u64
     pub indicator_length: u64
-    /// Space between the text and the edge of the window, in logical pixels.
+    /// Messages of LARP at the lower edge of the window.
+    pub notice: u32
+    pub notice_text: u32
+    /// Space between the text and the edge of the window.
     pub padding: u64
 }
 
-/// The built-in theme `larp-dark`.
+priv const ANSI_NAMES: [str; 16] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"
+    "bright_black", "bright_red", "bright_green", "bright_yellow", "bright_blue"
+    "bright_magenta", "bright_cyan", "bright_white"
+]
+
+/// The built-in theme `larp-dark`. Other themes only name what is different.
 pub fn dark_theme() -> Theme {
     Theme {
-        text: 0xd5d9e3, background: 0x16181d
+        text: 0xd5d9e3, bold_text: 0xd5d9e3, background: 0x16181d
         ansi: [
             0x23262e, 0xe8697a, 0x86c779, 0xe3b866, 0x6ea3f7, 0xb98af0, 0x5cc5c9, 0xb9bfcc
             0x4d5361, 0xf58a98, 0xa3dc96, 0xf2cd85, 0x93bcff, 0xcfa9fb, 0x83dadd, 0xf0f2f7
         ]
-        cursor: 0x6ea3f7, cursor_text: 0x16181d, indicator: 0x5b6375, indicator_width: 4
-        indicator_length: 24, padding: 8
+        cursor: 0x6ea3f7, cursor_text: 0x16181d, selection: 0x2f4467, selection_text: 0xd5d9e3
+        indicator: 0x5b6375, indicator_width: 4, indicator_length: 24, notice: 0x4a3b16
+        notice_text: 0xf6e7bd, padding: 8
     }
 }
 
-/// The value of a colour a program chose. `default` is for a program that chose none.
-pub fn Theme.colour(t: Theme, colour: Colour, default: u32) -> u32 {
-    match colour {
-        .Default => default
-        .Palette { number } => {
-            if number < 16 { t.ansi[number.to_u64()] } else { fixed_colour(number.to_u32()) }
-        }
-        .Rgb { red, green, blue } => rgb(red.to_u32(), green.to_u32(), blue.to_u32())
+/// The built-in theme `larp-light`.
+pub fn light_theme() -> Theme {
+    Theme {
+        text: 0x2b303b, bold_text: 0x2b303b, background: 0xfafbfc
+        ansi: [
+            0x2b303b, 0xc4314b, 0x3a7d2c, 0x946200, 0x2563c9, 0x8640c4, 0x10777c, 0xc4c9d4
+            0x6b7280, 0xd94862, 0x4c9a3b, 0xb07908, 0x3b7de6, 0x9d5ad9, 0x1f9297, 0xe4e7ec
+        ]
+        cursor: 0x2563c9, cursor_text: 0xfafbfc, selection: 0xcfe0fb, selection_text: 0x2b303b
+        indicator: 0x9aa3b5, notice: 0xfbe6a9, notice_text: 0x3b2f0b, ..dark_theme()
     }
 }
 
-priv fn rgb(red: u32, green: u32, blue: u32) -> u32 { (red << 16) | (green << 8) | blue }
-
-/// Colours 16 to 255, the same in every terminal: a cube of 6x6x6 colours, then 24 greys.
-priv fn fixed_colour(number: u32) -> u32 {
-    if number >= 232 {
-        let grey = 8 + (number - 232) * 10
-        return rgb(grey, grey, grey)
-    }
-    let n = number - 16
-    rgb(cube_level(n / 36), cube_level(n / 6 % 6), cube_level(n % 6))
+pub fn built_in_theme(name: str) -> Option<Theme> {
+    if name == "larp-dark" { return .Some(dark_theme()) }
+    if name == "larp-light" { return .Some(light_theme()) }
+    .None
 }
 
-priv fn cube_level(step: u32) -> u32 { if step == 0 { 0 } else { 55 + step * 40 } }
+pub struct ThemeFile { pub theme: Theme, pub mistakes: Vec<Mistake> }
+
+/// Reads a theme. Fails only if the text is not valid TOML; other mistakes leave the default.
+pub fn read_theme(text: str) -> ThemeFile fails { Mistake } {
+    let r = new_value_reader(read_toml(text)?)
+    let theme = theme_from(mut r)
+    refuse_unknown(mut r)
+    ThemeFile { theme, mistakes: r.mistakes }
+}
+
+/// The names of all theme values, to compare them with `docs/theming.md`.
+pub fn theme_names() -> Vec<str> {
+    let r = new_value_reader([])
+    let _ = theme_from(mut r)
+    r.names
+}
+
+/// Every theme value, once. Special values come after the general one that is their default.
+priv fn theme_from(mut r: ValueReader) -> Theme {
+    let d = dark_theme()
+    // Only for people who look at the file. The settings name a theme by its file.
+    let _ = read_words(mut r, "name", "")
+    let text = read_colour(mut r, "colors.foreground", d.text)
+    let background = read_colour(mut r, "colors.background", d.background)
+    let ansi = d.ansi
+    for i in 0u64..16 { ansi[i] = read_colour(mut r, "ansi.${ANSI_NAMES[i]}", d.ansi[i]) }
+    Theme {
+        text, background, ansi
+        bold_text: read_colour(mut r, "colors.bold", text)
+        cursor: read_colour(mut r, "cursor.color", d.cursor)
+        cursor_text: read_colour(mut r, "cursor.text", background)
+        selection: read_colour(mut r, "selection.background", d.selection)
+        selection_text: read_colour(mut r, "selection.text", text)
+        indicator: read_colour(mut r, "indicator.color", d.indicator)
+        indicator_width: read_whole(mut r, "indicator.width", d.indicator_width, 0, 100)
+        indicator_length: read_whole(mut r, "indicator.length", d.indicator_length, 1, 1000)
+        notice: read_colour(mut r, "notice.background", d.notice)
+        notice_text: read_colour(mut r, "notice.text", d.notice_text)
+        padding: read_whole(mut r, "window.padding", d.padding, 0, 200)
+    }
+}

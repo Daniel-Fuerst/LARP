@@ -82,7 +82,9 @@ priv fn open_on(
 ) -> larp.app.Session needs { larp.platform.Desktop } fails { larp.app.Problem } {
     let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
     provide { std.sys.Env.Overlay(move patch) } {
-        larp.app.open_session(program, settings.clone(), larp.core.dark_theme())?
+        let configuration = larp.app.default_configuration()
+        configuration.settings = settings.clone()
+        larp.app.open_session(program, move configuration, "")?
     }
 }
 

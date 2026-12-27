@@ -1,14 +1,94 @@
 namespace larp.core
 
+priv fn text_in(t: Terminal, foreground: Colour) -> u32 {
+    t.text_colour(Style { foreground, ..Style.plain() })
+}
+
 test "S003 colours come from the theme, the fixed palette or the program" {
-    let t = dark_theme()
-    assert t.colour(.Default, 0x123456) == 0x123456
-    assert t.colour(.Palette { number: 1 }, 0) == t.ansi[1]
-    assert t.colour(.Palette { number: 16 }, 1) == 0x000000
-    assert t.colour(.Palette { number: 196 }, 0) == 0xff0000
-    assert t.colour(.Palette { number: 67 }, 0) == 0x5f87af
-    assert t.colour(.Palette { number: 231 }, 0) == 0xffffff
-    assert t.colour(.Palette { number: 232 }, 0) == 0x080808
-    assert t.colour(.Palette { number: 255 }, 0) == 0xeeeeee
-    assert t.colour(.Rgb { red: 1, green: 2, blue: 3 }, 0) == 0x010203
+    let t = Terminal.new(2, 2)
+    let theme = dark_theme()
+    assert text_in(t, .Default) == theme.text
+    assert text_in(t, .Palette { number: 1 }) == theme.ansi[1]
+    assert text_in(t, .Palette { number: 16 }) == 0x000000
+    assert text_in(t, .Palette { number: 196 }) == 0xff0000
+    assert text_in(t, .Palette { number: 67 }) == 0x5f87af
+    assert text_in(t, .Palette { number: 231 }) == 0xffffff
+    assert text_in(t, .Palette { number: 232 }) == 0x080808
+    assert text_in(t, .Palette { number: 255 }) == 0xeeeeee
+    assert text_in(t, .Rgb { red: 1, green: 2, blue: 3 }) == 0x010203
+}
+
+test "S008 a theme changes what it names and keeps the rest" {
+    let file = read_theme(joined(["name = \"Mine\"\n[colors]\nbackground = \"#010203\"\n"
+        "[ansi]\nbright_red = \"#AABBcc\"\n[window]\npadding = 0\n"]))?
+    let d = dark_theme()
+    assert file.mistakes.is_empty()
+    assert file.theme.background == 0x010203 && file.theme.ansi[9] == 0xaabbcc
+    assert file.theme.padding == 0
+    assert file.theme.text == d.text && file.theme.ansi[1] == d.ansi[1]
+    // Special values follow the general ones.
+    assert file.theme.cursor_text == 0x010203
+    let other = read_theme("[colors]\nforeground = \"#111111\"\n")?
+    assert other.theme.bold_text == 0x111111 && other.theme.selection_text == 0x111111
+}
+
+test "S008 mistakes in a theme leave the default and say what is wrong" {
+    let file = read_theme(joined(["[ansi]\nred = \"#ff00\"\ngren = \"#00ff00\"\n[cursor]\n"
+        "color = 7\n[window]\npadding = 1000\n[x]\ny = \"\\u001b]0;\"\n"]))?
+    let texts: Vec<str> = []
+    for m in file.mistakes { texts.push("${m.line} ${m.message}") }
+    std.r#test.assert_eq("mistakes", std.text.join(texts, "\n"),
+        joined(["2 ansi.red is \"#ff00\", but it has to be a colour such as \"#6ea3f7\"\n"
+        "3 ansi.gren is unknown, did you mean ansi.green?\n"
+        "5 cursor.color is 7, but it has to be a colour such as \"#6ea3f7\"\n"
+        "7 window.padding is 1000, but it has to be a whole number from 0 to 200\n"
+        "9 x.y is unknown"]))
+    let d = dark_theme()
+    assert file.theme.ansi == d.ansi && file.theme.cursor == d.cursor
+    assert file.theme.padding == d.padding
+}
+
+test "S008 what a message repeats from a file is short and harmless" {
+    assert shortened("a\u{1b}]0;\u{9b}é") == "a?]0;?é"
+    let long: str = ""
+    for _ in 0..100 { long.push("é") }
+    assert shortened(long).len() == 83
+}
+
+test "S008 settings have defaults and limits" {
+    let file = read_settings(joined(["theme = \"larp-light\"\nshell = \"/bin/sh\"\n[font]\n"
+        "family = \"Hack\"\nsize = 12\n[scrollback]\nlines = 500\n"]))?
+    let s = file.settings
+    assert file.mistakes.is_empty()
+    assert s.theme == "larp-light" && s.shell == "/bin/sh" && s.font_family == "Hack"
+    assert s.font_size == 12.0 && s.history == 500
+    let wrong = read_settings("theme = \"\"\n[font]\nsize = 0.5\n[scrollback]\nlines = -1\n")?
+    assert wrong.mistakes.len() == 3
+    assert wrong.settings.theme == "larp-dark" && wrong.settings.font_size == 11.0
+    assert wrong.settings.history == 10000
+}
+
+test "S008 the built-in themes are readable" {
+    for theme in [dark_theme(), light_theme()] {
+        for (a, b) in [
+            (theme.text, theme.background), (theme.notice_text, theme.notice)
+            (theme.selection_text, theme.selection), (theme.cursor_text, theme.cursor)
+        ] { assert contrast(a, b) > 4.0 }
+        for i in 1u64..7 { assert contrast(theme.ansi[i], theme.background) > 4.0 }
+    }
+}
+
+/// As the WCAG guidelines define it, with a simpler curve.
+priv fn contrast(a: u32, b: u32) -> f64 {
+    let (x, y) = (brightness(a), brightness(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+priv fn brightness(colour: u32) -> f64 {
+    let sum: f64 = 0.0
+    for (shift, share) in [(16u32, 0.2126f64), (8, 0.7152), (0, 0.0722)] {
+        let level = (colour >> shift & 255).to_f64() / 255.0
+        sum = sum + share * level * level
+    }
+    sum
 }

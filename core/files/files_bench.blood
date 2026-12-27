@@ -1,0 +1,25 @@
+namespace larp.core
+
+/// Reads settings and a theme that sets every value, as LARP does at the start.
+pub fn bench_s008_settings_and_theme(mut b: std.perf.Bencher) -> u64 {
+    let settings = "theme = \"mine\"\n[font]\nfamily = \"monospace\"\nsize = 11\n"
+    let theme: str = ""
+    let table: str = ""
+    for name in theme_names() {
+        let parts = name.split(".")
+        if parts.len() < 2 { continue }
+        if parts[0] != table {
+            table = parts[0].clone()
+            theme.push("[$table]\n")
+        }
+        let value = if table == "ansi" || parts[1] != "width" { "\"#123456\"" } else { "4" }
+        theme.push("${parts[1]} = $value # a comment\n")
+    }
+    let sum: u64 = 0
+    while b.step() {
+        let s = try { read_settings(settings)?.settings.history } catch { Mistake { .. } => 0 }
+        let t = try { read_theme(theme)?.theme.text } catch { Mistake { .. } => 0 }
+        sum = sum.wrapping_add(s + t.to_u64())
+    }
+    sum
+}

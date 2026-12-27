@@ -18,6 +18,7 @@ priv fn recognised(input: [u8], piece: u64) -> str {
                 .Control(b) => out.push("<${b.to_u64()}>")
                 .Escape => out.push("[esc${sequence_text(p)}]")
                 .Csi => out.push("[csi${sequence_text(p)}]")
+                .Command => out.push("[osc ${p.text.to_str() ?? "?"}]")
             }
         }
         from = to
@@ -104,8 +105,8 @@ test "S001 parser skips malformed control sequences" {
 }
 
 test "S001 parser skips strings up to their end" {
-    assert_recognised(b"\x1b]0;title\x07a", "a")
-    assert_recognised(b"\x1b]0;title\x1b\\a", "[esc 92]a")
+    assert_recognised(b"\x1b]0;title\x07a", "[osc 0;title]a")
+    assert_recognised(b"\x1b]0;title\x1b\\a", "[osc 0;title]a")
     // Only an operating system command ends with the bell.
     assert_recognised(b"\x1bPq\x07data\x1b\\a", "[esc 92]a")
     assert_recognised(b"\x1b_x\x1b\\\x1b^x\x1b\\\x1bXx\x1b\\", "[esc 92][esc 92][esc 92]")
@@ -125,4 +126,16 @@ test "S001 parser limits numbers and their count" {
     let text = recognised(many.view_of(), 1000)
     assert text.ends_with("]a")
     assert text.len() == "[csi 72]a".len() + MAX_PARAMETERS * 2
+}
+
+test "S008 parser keeps the text of a command and drops what is cut off or too long" {
+    assert_recognised(b"\x1b]4;1;?\x07\x1b]0;\xe2\x82\xac\x1b\\", "[osc 4;1;?][osc 0;€]")
+    // Another sequence instead of the backslash ends the command without running it.
+    assert_recognised(b"\x1b]0;a\x1bM\x1b\\", "[esc 77][esc 92]")
+    // Control characters inside are left out.
+    assert_recognised(b"\x1b]0;a\nb\x07", "[osc 0;ab]")
+    let long = std.bytes.of_str("\x1b]0;")
+    for _ in 0..MAX_COMMAND { long.push_byte('x') }
+    long.push_str("\x07ok")
+    assert recognised(long.view_of(), 100) == "ok"
 }

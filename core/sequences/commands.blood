@@ -1,0 +1,116 @@
+// Operating system commands (OSC): a number, then text up to the bell or `ESC \`. The parser keeps
+// the text of one command at a time and drops a command that is too long.
+namespace larp.core
+
+@inline(never)
+priv fn run_command(mut t: Terminal) {
+    let at: u64 = 0
+    let .Some(kind) = number_field(t.parser.text.view_of(), mut at) else { return }
+    match kind {
+        4 => palette_command(mut t, at)
+        // Several values set the colours that follow one another.
+        10 | 11 | 12 => for i in COLOUR_TEXT + kind - 10..COLOUR_CURSOR + 1 {
+            if at >= t.parser.text.len() { break }
+            let (from, to) = next_field(t.parser.text.view_of(), mut at)
+            colour_command(mut t, i, i - COLOUR_TEXT + 10, .None, from, to)
+        }
+        104 => {
+            if at >= t.parser.text.len() {
+                for i in 0u64..256 { return_colour(mut t.colours, i) }
+            }
+            while at < t.parser.text.len() {
+                let number = number_field(t.parser.text.view_of(), mut at) ?? 256
+                if number < 256 { return_colour(mut t.colours, number) }
+            }
+        }
+        110 | 111 | 112 => return_colour(mut t.colours, COLOUR_TEXT + kind - 110)
+        _ => {}
+    }
+}
+
+/// Pairs of a number and a colour, or `?` to ask for it.
+priv fn palette_command(mut t: Terminal, start: u64) {
+    let at = start
+    while at < t.parser.text.len() {
+        let number = number_field(t.parser.text.view_of(), mut at)
+        let (from, to) = next_field(t.parser.text.view_of(), mut at)
+        if number is .Some(n) && n < 256 { colour_command(mut t, n, 4, .Some(n), from, to) }
+    }
+}
+
+/// `text[from..to]` is a colour to set, or `?`. The answer has the form that sets the colour.
+priv fn colour_command(
+    mut t: Terminal, i: u64, kind: u64, number: Option<u64>, from: u64, to: u64
+) {
+    let text = t.parser.text.view_of()[from..to]
+    if text.len() == 1 && text[0] == '?' {
+        reply_colour(mut t, kind, number, t.colours.now[i])
+    } else if written_colour(text) is .Some(colour) {
+        choose_colour(mut t.colours, i, colour)
+    }
+}
+
+/// The bytes up to the next semicolon, as a range. `at` moves behind the semicolon.
+priv fn next_field(text: [u8], mut at: u64) -> (u64, u64) {
+    let from = std.num.min(at, text.len())
+    let to = from
+    while to < text.len() && text[to] != ';' { to = to + 1 }
+    at = to + 1
+    (from, to)
+}
+
+/// A number of at most five digits.
+priv fn number_field(text: [u8], mut at: u64) -> Option<u64> {
+    let (from, to) = next_field(text, mut at)
+    if from == to || to - from > 5 { return .None }
+    let number: u64 = 0
+    for b in text[from..to] {
+        if !std.text.is_ascii_digit(b) { return .None }
+        number = number * 10 + (b - '0').to_u64()
+    }
+    .Some(number)
+}
+
+/// A colour as X11 writes it: `rgb:R/G/B` with one to four hexadecimal digits each, or `#RGB` with
+/// one to four digits each.
+priv fn written_colour(text: [u8]) -> Option<u32> {
+    if text.len() > 0 && text[0] == '#' {
+        let digits = (text.len() - 1) / 3
+        if digits == 0 || digits > 4 || text.len() != digits * 3 + 1 { return .None }
+        let colour: u32 = 0
+        for part in 0u64..3 {
+            let first = 1 + part * digits
+            let .Some(value) = hex_number(text[first..first + digits]) else { return .None }
+            // Here the digits are the upper ones, and lower ones are missing.
+            let level = if digits == 1 { value << 4 } else { value >> (digits * 4 - 8).to_u32() }
+            colour = (colour << 8) | level
+        }
+        return .Some(colour)
+    }
+    if text.len() < 9 || text[0] != 'r' || text[1] != 'g' || text[2] != 'b' || text[3] != ':' {
+        return .None
+    }
+    let colour: u32 = 0
+    let from: u64 = 4
+    for part in 0u64..3 {
+        let to = from
+        while to < text.len() && text[to] != '/' { to = to + 1 }
+        let digits = to - from
+        if digits == 0 || digits > 4 || (part < 2) != (to < text.len()) { return .None }
+        let .Some(value) = hex_number(text[from..to]) else { return .None }
+        // Here the digits are a share of the largest number they can write.
+        let largest = (1u32 << (digits * 4).to_u32()) - 1
+        colour = (colour << 8) | (value * 255 + largest / 2) / largest
+        from = to + 1
+    }
+    .Some(colour)
+}
+
+priv fn hex_number(digits: [u8]) -> Option<u32> {
+    let value: u32 = 0
+    for b in digits {
+        let .Some(digit) = hex_digit(b) else { return .None }
+        value = value * 16 + digit
+    }
+    .Some(value)
+}

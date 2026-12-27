@@ -1,0 +1,55 @@
+// The documents have to name every value a file may set, and nothing else.
+namespace larp.app
+
+priv fn assert_documented(file: str, names: Vec<str>) needs { std.sys.Fs, std.test.Asserts }
+    fails { std.sys.IoError, std.Malformed } {
+    let found: Vec<str> = []
+    for line in std.sys.Fs.read_text(file)?.lines() {
+        // Rows of a table that start with a name in code marks.
+        if !line.starts_with("| `") { continue }
+        let name = line.split("`")[1].clone()
+        if found.contains(name) { std.r#test.fail_msg("$file names $name twice") }
+        if !names.contains(name) {
+            std.r#test.fail_msg("$file names $name, which LARP does not know")
+        }
+        found.push(name)
+    }
+    for name in names {
+        if !found.contains(name) { std.r#test.fail_msg("$name is missing in $file") }
+    }
+}
+
+test "S008 every theme value and setting is documented" {
+    provide { std.sys.Host } {
+        assert_documented("docs/theming.md", larp.core.theme_names())?
+        assert_documented("docs/settings.md", larp.core.setting_names())?
+    }
+}
+
+test "S008 drawing code has no colours of its own" {
+    provide { std.sys.Host } {
+        for entry in std.fs_ops.walk_dir("render")? {
+            if !entry.path.ends_with(".blood") || entry.path.ends_with("_tests.blood") { continue }
+            for line in std.sys.Fs.read_text(entry.path)?.lines() {
+                if has_colour(line) { std.r#test.fail_msg("${entry.path}: $line") }
+            }
+        }
+    }
+}
+
+/// A hexadecimal number of exactly six digits.
+priv fn has_colour(line: str) -> bool {
+    for part in line.split("0x")[1..] {
+        let digits: u64 = 0
+        while digits < part.len() && std.text.is_ascii_hexdigit(part.byte(digits)) {
+            digits = digits + 1
+        }
+        if digits == 6 { return true }
+    }
+    false
+}
+
+test "S008 the check for colours finds them" {
+    assert has_colour("let c = 0x16181d") && has_colour("f(0xFFFFFF, 1)")
+    assert !has_colour("x & 0xff") && !has_colour("* 0x9e3779b1") && !has_colour("no")
+}

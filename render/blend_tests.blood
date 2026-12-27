@@ -19,7 +19,8 @@ test "S005 colours stay exact however many pairs take turns" {
         let text = (i % (KEPT_BLENDS * 3) * 0x10f37).to_u32() & 0xffffff
         let background = text ^ 0x3c5a99
         let place = find_blend(mut blends, text, background)
-        blend_line(mut line, mask, blends.kept[place])
+        let area = Area { left: 0, top: 0, width: 256, height: 1 }
+        blend_image(mut line, 256, area, mask, 256, blends.kept[place])
         for k in 0..256u64 { assert line[k] == exact_mix(text, background, k.to_u32()) }
     }
 }

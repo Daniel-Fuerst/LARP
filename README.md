@@ -7,6 +7,9 @@ Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 **State:** LARP opens a window with your shell in it, and you can type, resize it and scroll back
 ([supported sequences](docs/sequences.md)).
 
+Colours, font and more are set in text files, see [settings](docs/settings.md) and
+[theme values](docs/theming.md).
+
 ## Requirements
 
 - Linux on x86-64 with AVX2 (Blood's default target)

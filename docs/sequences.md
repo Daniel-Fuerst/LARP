@@ -52,6 +52,20 @@ unless a default is given.
 | `CSI ! p` | DECSTR | soft reset, keeps the text | S001 soft reset keeps the text |
 | `CSI ... m` | SGR | see below | S001 text attributes |
 
+## Commands (OSC)
+
+`ESC ]`, a number, text, and the bell or `ESC \` at the end. A command longer than 4,096 bytes is dropped.
+
+| Input | Effect | Test |
+|---|---|---|
+| `4;N;COLOUR` | set colour `N` of 256, also several pairs | S008 programs change colours for this terminal |
+| `10;COLOUR`, `11`, `12` | set the colour of the text, the background, the cursor; more values go to the next ones | S008 programs change colours for this terminal |
+| `?` instead of a colour | answer with the colour as `rgb:RRRR/GGGG/BBBB` | S008 programs can ask for colours |
+| `104`, `104;N`, `110`, `111`, `112` | back to the colours of the theme; `ESC c` does that too | S008 programs change colours for this terminal |
+
+`COLOUR` is `rgb:R/G/B` with one to four hexadecimal digits each, or `#RGB` with one to four digits each. Names
+such as `red` are not supported.
+
 ## Colours and attributes (SGR)
 
 | Code | Effect | Test |
@@ -119,7 +133,7 @@ Ctrl.
   to 0x9f are invalid UTF-8 and do not (S001 parser takes C1 characters like their escape sequences).
 - **Limits:** 32 numbers per sequence, further ones are dropped; numbers end at 65535 (S001 parser limits
   numbers and their count).
-- **Strings** (`ESC ]`, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) are skipped up to their end and not stored
+- **Strings** (unknown `ESC ]` commands, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) are skipped up to their end and not stored
   (S001 parser skips strings up to their end).
 - **Erased cells** take the current background colour (S001 erased cells take the background colour).
 

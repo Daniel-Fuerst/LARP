@@ -94,6 +94,10 @@ pub extern service System {
     fn copy_pixels(to: u64, @ptr from: [u32], size: u64) -> u64 = "memcpy"
     fn copy_memory(to: u64, from: u64, size: u64) -> u64 = "memcpy"
 
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    fn inotify_add_watch(file: i32, path: std.ffi.CStr, events: u32) -> i32
+        fails { std.os.Errno } = "inotify_add_watch"
+
     fn getpid() -> i32 = "getpid"
     fn mkdir(path: std.ffi.CStr, mode: u32) -> i32 = "mkdir"
     fn getuid() -> u32 = "getuid"
@@ -124,6 +128,7 @@ priv fn text_at(address: u64) -> str needs { std.Unsafe } {
 
 priv const O_RDWR: i32 = 0x2
 priv const O_NOCTTY: i32 = 0x100
+priv const O_RDONLY: i32 = 0
 priv const O_NONBLOCK: i32 = 0x800
 priv const O_CLOEXEC: i32 = 0x80000
 priv const F_SETFL: i32 = 4

@@ -1,0 +1,35 @@
+// Turns messages of LARP into cells, so that they are drawn like other text.
+namespace larp.core
+
+/// Wraps a message at `columns` and at its line breaks. Control characters show as `?`, because
+/// parts of a message may come from a file or a program.
+pub fn message_cells(message: str, columns: u64) -> Vec<Vec<Cell>> {
+    let lines: Vec<Vec<Cell>> = []
+    let line: Vec<Cell> = []
+    let reader = Utf8Reader {}
+    for i in 0..message.len() {
+        let b = message.byte(i)
+        let c = b.to_u32()
+        if reader.missing != 0 || b >= 0x80 {
+            let .Done(done) = read_utf8(mut reader, b) else { continue }
+            c = done
+        }
+        if c == 10 {
+            lines.push(std.mem.replace(mut line, []))
+            continue
+        }
+        if c < 0x20 || (c >= 0x7f && c < 0xa0) { c = '?' }
+        let width = width_of(c)
+        if width == 0 || width > columns { continue }
+        if line.len() + width > columns { lines.push(std.mem.replace(mut line, [])) }
+        if width == 2 {
+            let (head, tail) = new_wide_cells(c, 0)
+            line.push(head)
+            line.push(tail)
+        } else {
+            line.push(new_cell(c, 0))
+        }
+    }
+    if !line.is_empty() { lines.push(move line) }
+    lines
+}

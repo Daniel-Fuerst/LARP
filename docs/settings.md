@@ -1,0 +1,34 @@
+# Settings
+
+LARP works without any file. To change something, create `$XDG_CONFIG_HOME/larp/larp.toml`, usually
+`~/.config/larp/larp.toml`. How LARP looks is up to a [theme](theming.md).
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `theme` | `larp-dark`, `larp-light`, or the name of your own theme | `"larp-dark"` |
+| `shell` | the program for a new window | the shell of your user account |
+| `font.family` | any name fontconfig understands | `"monospace"` |
+| `font.size` | in points, from 4 to 200 | `11` |
+| `scrollback.lines` | rows that are kept above the screen, from 0 to 1000000 | `10000` |
+
+```toml
+theme = "mine"
+
+[font]
+family = "Hack"
+size = 12
+
+[scrollback]
+lines = 50000
+```
+
+## Changes and mistakes
+
+- LARP notices when you save. Another theme applies to open windows at once; the other settings apply to new
+  windows.
+- If the folder `larp` did not exist when a window was opened, that window does not notice it.
+- A wrong value leaves the default, an unknown name is ignored, and a file that is not valid TOML is not used at
+  all. LARP says in the window and on standard error which file and line is wrong. The next key press hides the
+  message.
+- LARP reads tables, texts in quotes, numbers, `true` and `false`, and lists of texts (ADR 0005).
+- Full memory for `scrollback.lines` is about 8 bytes for each cell: 10,000 lines of 100 columns take 8 MB.

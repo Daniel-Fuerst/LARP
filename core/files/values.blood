@@ -1,0 +1,143 @@
+// Takes the values a file may set out of its entries. Each value is declared where it is read, with
+// name, type and default, and nowhere else. The names collected on the way tell which entries are
+// unknown and whether `docs/` describes all of them.
+namespace larp.core
+
+pub struct ValueReader {
+    priv entries: Vec<Entry>
+    /// All names there are, whether the file sets them or not.
+    priv names: Vec<str>
+    priv mistakes: Vec<Mistake>
+}
+
+priv fn new_value_reader(move entries: Vec<Entry>) -> ValueReader {
+    ValueReader { entries, names: [], mistakes: [] }
+}
+
+/// The place of the entry with this name.
+priv fn take_entry(mut r: ValueReader, name: str) -> Option<u64> {
+    r.names.push(name.clone())
+    for i in 0..r.entries.len() { if r.entries[i].name == name { return .Some(i) } }
+    .None
+}
+
+priv fn refuse_value(mut r: ValueReader, i: u64, expected: str) {
+    let entry = r.entries[i]
+    let message = "${entry.name} is ${shown_value(entry.value)}, but it has to be $expected"
+    let line = entry.line
+    r.mistakes.push(Mistake { line, message })
+}
+
+/// A value as in the file, but short and without characters that could disturb a terminal.
+priv fn shown_value(v: Value) -> str {
+    match v {
+        .Text { text } => "\"${shortened(text)}\""
+        .Whole { number } => "$number"
+        .Decimal { number } => "$number"
+        .Flag { on } => "$on"
+        .Texts { .. } => "a list"
+    }
+}
+
+/// At most 40 characters, with `?` for control characters. For text that LARP shows but did not
+/// write.
+pub fn shortened(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let reader = Utf8Reader {}
+    let count: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let c = b.to_u32()
+        if reader.missing != 0 || b >= 0x80 {
+            let .Done(done) = read_utf8(mut reader, b) else { continue }
+            c = done
+        }
+        if count == 40 {
+            out.push_str("...")
+            break
+        }
+        push_utf8(mut out, if c < 0x20 || (c >= 0x7f && c < 0xa0) { '?' } else { c })
+        count = count + 1
+    }
+    out.to_str() ?? "?"
+}
+
+/// `#rrggbb`.
+priv fn read_colour(mut r: ValueReader, name: str, default: u32) -> u32 {
+    let .Some(i) = take_entry(mut r, name) else { return default }
+    if r.entries[i].value is .Text { text } && colour_from(text) is .Some(colour) { return colour }
+    refuse_value(mut r, i, "a colour such as \"#6ea3f7\"")
+    default
+}
+
+priv fn colour_from(text: str) -> Option<u32> {
+    if text.len() != 7 || text.byte(0) != '#' { return .None }
+    let colour: u32 = 0
+    for i in 1u64..7 {
+        let .Some(digit) = hex_digit(text.byte(i)) else { return .None }
+        colour = colour * 16 + digit
+    }
+    .Some(colour)
+}
+
+priv fn read_whole(
+    mut r: ValueReader, name: str, default: u64, least: u64, most: u64
+) -> u64 {
+    let .Some(i) = take_entry(mut r, name) else { return default }
+    if r.entries[i].value is .Whole { number } {
+        if number >= least.to_i64() && number <= most.to_i64() { return number.to_u64() }
+    }
+    refuse_value(mut r, i, "a whole number from $least to $most")
+    default
+}
+
+/// Also takes a whole number.
+priv fn read_decimal(
+    mut r: ValueReader, name: str, default: f64, least: f64, most: f64
+) -> f64 {
+    let .Some(i) = take_entry(mut r, name) else { return default }
+    let number = match r.entries[i].value {
+        .Whole { number } => number.to_f64()
+        .Decimal { number } => number
+        _ => least - 1.0
+    }
+    if number >= least && number <= most { return number }
+    refuse_value(mut r, i, "a number from $least to $most")
+    default
+}
+
+/// A text that is not empty.
+priv fn read_words(mut r: ValueReader, name: str, default: str) -> str {
+    let .Some(i) = take_entry(mut r, name) else { return default.clone() }
+    if r.entries[i].value is .Text { text } && !text.is_empty() { return text.clone() }
+    refuse_value(mut r, i, "a text in quotes")
+    default.clone()
+}
+
+/// To be called last: reports entries that no value was read from.
+priv fn refuse_unknown(mut r: ValueReader) {
+    for entry in r.entries {
+        if r.names.any(|name| name == entry.name) { continue }
+        let message = "${shortened(entry.name)} is unknown"
+        if closest_name(r.names, entry.name) is .Some(name) {
+            message.push(", did you mean $name?")
+        }
+        r.mistakes.push(Mistake { line: entry.line, message })
+    }
+    r.mistakes.sort_by(|a, b| a.line.cmp(b.line))
+}
+
+/// Only names that differ in a few letters.
+priv fn closest_name(names: Vec<str>, wanted: str) -> Option<str> {
+    let best: Option<str> = .None
+    let distance: u64 = 4
+    if wanted.len() > 60 { return .None }
+    for name in names {
+        let found = std.text.damerau_levenshtein(name, wanted, 3) ?? 4
+        if found < distance {
+            distance = found
+            best = .Some(name.clone())
+        }
+    }
+    best
+}

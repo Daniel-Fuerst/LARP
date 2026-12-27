@@ -2,7 +2,7 @@
 namespace larp.core
 
 /// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
-priv const FRAGMENTS: [str; 47] = [
+priv const FRAGMENTS: [str; 53] = [
     "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1",
     "7",    "99999999999", "H", "J", "K", "L", "M", "P", "@",
     "X", "S", "T", "b", "r", "m", "h", "l",
@@ -10,6 +10,8 @@ priv const FRAGMENTS: [str; 47] = [
     "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l",
     "\x1b[38;2;", "\x1b[2;5r",
     "\x1b[4h", "\x1b(0", "\x1bM", "\x1b[?7l", "\x1b[?7h", "\x1b[3J"
+        "\x1b]4;1;?\x07", "\x1b]10;#fff\x1b\\", "\x1b]11;rgb:1/2/3;?;?\x07", "\x1b]104\x07"
+        "\x1b]", ";"
 ]
 
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
@@ -219,11 +221,18 @@ test "S001 ordinary output does not allocate" {
     assert std.perf.heap_allocs() == before
 }
 
-/// Only the three known replies, with nothing before, between or after them.
+/// Only the known replies, with nothing before, between or after them.
 priv fn are_known_replies(replies: [u8]) -> bool {
     let at: u64 = 0
     while at < replies.len() {
-        if at + 3 > replies.len() || replies[at] != 0x1b || replies[at + 1] != '[' { return false }
+        if at + 3 > replies.len() || replies[at] != 0x1b { return false }
+        if replies[at + 1] == ']' {
+            let length = colour_reply_length(replies[at + 2..])
+            if length == 0 { return false }
+            at = at + 2 + length
+            continue
+        }
+        if replies[at + 1] != '[' { return false }
         let start = at + 2
         at = start
         while at < replies.len() && (replies[at] < 0x40 || replies[at] > 0x7e) { at = at + 1 }
@@ -241,6 +250,25 @@ priv fn are_known_replies(replies: [u8]) -> bool {
     true
 }
 
+/// The length of `10;rgb:0000/0000/0000` or `4;1;rgb:...` with its end, or zero for anything else.
+priv fn colour_reply_length(reply: [u8]) -> u64 {
+    let start: u64 = 0
+    while start < reply.len() && (reply[start] == ';' || std.text.is_ascii_digit(reply[start])) {
+        start = start + 1
+    }
+    // As many characters as there are digits and signs, then the end.
+    let pattern = b"rgb:hhhh/hhhh/hhhh"
+    let end = start + pattern.len()
+    if start < 3 || start > 6 || end >= reply.len() { return 0 }
+    for i in 0..pattern.len() {
+        let b = reply[start + i]
+        let fits = if pattern[i] == 'h' { hex_digit(b).is_some() } else { b == pattern[i] }
+        if !fits { return 0 }
+    }
+    if reply[end] == 7 { return end + 1 }
+    if end + 1 < reply.len() && reply[end] == 0x1b && reply[end + 1] == 92 { end + 2 } else { 0 }
+}
+
 test "S018 no output makes the terminal repeat text of a program" {
     let rng = std.rand.seeded(18)
     for _ in 0..50 {
@@ -249,6 +277,8 @@ test "S018 no output makes the terminal repeat text of a program" {
         assert are_known_replies(t.replies())
     }
     let t = Terminal.new(12, 6)
+    assert !are_known_replies(b"\x1b]11;rgb:0000/0000/00g0\x07")
+    assert !are_known_replies(b"\x1b]11;x\x07") && !are_known_replies(b"\x1b]11;rgb:")
     t.feed(std.bytes.of_str("\x1b]0;rm -rf\x07\x1b[21t\x1b]11;?\x07\x1bP$$q\x1b\\\x05\x1b[6n"))
     assert are_known_replies(t.replies())
 }

@@ -5,7 +5,7 @@ priv fn open_test_session(c: larp.platform.Compositor, program: [str]) -> Sessio
     needs { larp.platform.Desktop } fails { Problem } {
     let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
     provide { std.sys.Env.Overlay(move patch) } {
-        open_session(program, larp.core.default_settings(), larp.core.dark_theme())?
+        open_session(program, default_configuration(), "")?
     }
 }
 
@@ -281,5 +281,104 @@ test "S007 the wheel scrolls in less" {
         close_session(move s)
         larp.platform.stop_compositor(move c)?
         assert before == "1" && after == "4"
+    }
+}
+
+/// A new folder with settings and one theme.
+priv fn new_config_folder(settings: str, theme: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "/tmp/larp-test-config-${std.perf.now_ns()}"
+    std.sys.Fs.make_dir_all("$folder/themes")?
+    std.sys.Fs.write_atomic("$folder/larp.toml", settings)?
+    std.sys.Fs.write_atomic("$folder/themes/mine.toml", theme)?
+    folder
+}
+
+test "S008 files choose the theme, and mistakes are named with file and line" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let folder = new_config_folder(
+            "theme = \"mine\"\n", "[colors]\nbackground = \"#010203\"\nx = 1\n"
+        )?
+        let c = read_configuration(folder, default_configuration())
+        assert c.theme.background == 0x010203
+        assert c.mistakes == ["$folder/themes/mine.toml:3: colors.x is unknown"]
+        std.sys.Fs.write_atomic("$folder/larp.toml", "theme = \"none\"\n")?
+        let missing = read_configuration(folder, c)
+        assert missing.theme.background == 0x010203 && missing.mistakes.len() == 1
+        std.sys.Fs.write_atomic("$folder/larp.toml", "theme = \"../larp\"\n")?
+        assert read_configuration(folder, c).mistakes[0].contains("without folders")
+        std.sys.Fs.remove_tree(folder)?
+        let none = read_configuration(folder, default_configuration())
+        assert none.mistakes.is_empty()
+        assert none.theme.background == larp.core.dark_theme().background
+    }
+}
+
+/// Saves like an editor: a new file takes the place of the old one, or the old one is written again.
+priv fn save(path: str, text: str, replaces: bool) -> bool needs { std.sys.Fs } {
+    try {
+        if replaces { std.sys.Fs.write_atomic(path, text)? } else {
+            std.sys.Fs.write(path, std.bytes.of_str(text))?
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+test "S008 a saved theme shows at once, and a broken one leaves the last" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let folder = new_config_folder("theme = \"mine\"\n", "[window]\npadding = 8\n")?
+        let theme = "$folder/themes/mine.toml"
+        let c = larp.platform.start_compositor()?
+        let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+        provide { std.sys.Env.Overlay(move patch) } {
+            let s = open_session(
+                ["sh", "-c", "echo text; sleep 10"]
+                read_configuration(folder, default_configuration()), folder
+            )?
+            assert run_for(mut s, 200).is_none()
+            let before = s.painter.pixels()[0]
+            let _ = save(
+                theme, "[colors]\nbackground = \"#112233\"\n[window]\npadding = 40\n", true
+            )
+            assert run_for(mut s, 200).is_none()
+            let changed = s.painter.pixels()[0]
+            let columns = s.terminal.columns()
+            let _ = save(theme, "[colors\n", false)
+            assert run_for(mut s, 200).is_none()
+            let broken = s.painter.pixels()[0]
+            let mistakes = s.configuration.mistakes.clone()
+            let _ = save(theme, "[colors]\nbackground = \"#445566\"\n", false)
+            assert run_for(mut s, 200).is_none()
+            let repaired = s.painter.pixels()[0]
+            let rest = s.configuration.mistakes.len()
+            let frames = s.frames
+            assert run_for(mut s, 200).is_none()
+            let more = s.frames - frames
+            close_session(move s)
+            larp.platform.stop_compositor(move c)?
+            std.sys.Fs.remove_tree(folder)?
+            assert before == larp.core.dark_theme().background
+            assert changed == 0x112233 && columns < 100
+            assert broken == 0x112233 && mistakes.len() == 1 && mistakes[0].contains("mine.toml:1:")
+            assert repaired == 0x445566 && rest == 0 && more == 0
+        }
+    }
+}
+
+test "S008 a shell that does not start is replaced and reported" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let patch = std.sys.EnvPatch.new().set("WAYLAND_DISPLAY", c.socket) ?? std.sys.EnvPatch.new()
+        provide { std.sys.Env.Overlay(move patch) } {
+            let configuration = default_configuration()
+            configuration.settings.shell = "/no/such/shell"
+            let s = open_session([], move configuration, "")?
+            let status = run_for(mut s, 200)
+            let mistakes = s.configuration.mistakes.clone()
+            close_session(move s)
+            larp.platform.stop_compositor(move c)?
+            assert status.is_none()
+            assert mistakes.len() == 1 && mistakes[0].contains("/no/such/shell")
+        }
     }
 }

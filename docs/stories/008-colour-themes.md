@@ -1,6 +1,6 @@
 # S008: Custom colour themes and settings
 
-- **Status:** Confirmed · **Order:** 9 · **Depends on:** S004
+- **Status:** In review · **Order:** 9 · **Depends on:** S004
 
 ## Story
 
@@ -51,3 +51,7 @@ looks the way I like.
 - Theme values: text, bold text, background, 16 terminal colours, cursor, text under the cursor,
   selection, scroll indicator, padding.
 - Settings in this story: theme, font family and size, scrollback lines, shell.
+- A mistake also shows at the lower edge of the window until the next key press, with its own theme values
+  `notice.*`, because a window opened from the menu has no visible standard error.
+- Font, scrollback and shell apply to new windows. Changing the font of an open window is part of S015.
+- The selection has its values already; S011 draws it.

@@ -1,0 +1,74 @@
+namespace larp.core
+
+/// One text from parts that fit into lines.
+priv fn joined(parts: [str]) -> str { std.text.join(parts.to_vec(), "") }
+
+/// The entries as `name=value@line`, or the mistake as `!line message`.
+priv fn toml_summary(text: str) -> str {
+    try {
+        let parts: Vec<str> = []
+        for e in read_toml(text)? {
+            let value = match e.value {
+                .Texts { texts } => "[${std.text.join(texts, "|")}]"
+                .Text { text: words } => "'$words'"
+                _ => shown_value(e.value)
+            }
+            parts.push("${e.name}=$value@${e.line}")
+        }
+        std.text.join(parts, " ")
+    } catch { Mistake { line, message } => "!$line $message" }
+}
+
+test "S008 the reader takes the parts of TOML that LARP uses" {
+    let text = joined(["# comment\nname = \"A \\\"b\\\"\\u00e9\" # more\n\n[ colors ]\r\nx-1 = 'C:\\n'\r\n"
+        "a = 1_000\nb = -2\nc = +1.50\nd = true\ne = false\n[list]\nf = [ \"x\", # one\n 'y',\n]\n"])
+    std.r#test.assert_eq("entries", toml_summary(text), joined(["name='A \"b\"é'@2 colors.x-1='C:\\n'@5 "
+        "colors.a=1000@6 colors.b=-2@7 colors.c=1.5@8 colors.d=true@9 colors.e=false@10 "
+        "list.f=[x|y]@12"]))
+    assert toml_summary("") == "" && toml_summary("a=1") == "a=1@1"
+    assert toml_summary("\u{feff}a = 1\n") == "a=1@1"
+}
+
+test "S008 the reader says where and why it cannot go on" {
+    for (text, expected) in [
+        ("a = 1\nb", "!2 = is missing after b"), ("a =\n", "!1 the value is missing")
+        ("a = \"x\n", "!1 the quote at the end of the text is missing")
+        ("a = 1 2", "!1 there is something after the end of the value")
+        ("a = 1\na = 2", "!2 a is set twice"), ("[t]\n[t]", "!2 the table [t] is there twice")
+        ("[t\n", "!1 ] is missing after the name of the table")
+        ("a = red", "!1 red is not a value LARP can read; texts need quotes")
+        ("a = 01", "!1 01 is not a value LARP can read; texts need quotes")
+        ("a = 1_", "!1 1_ is not a value LARP can read; texts need quotes")
+        ("a = 99999999999999999999", joined(["!1 99999999999999999999 is not a value LARP can read; "
+        "texts need quotes"]))
+        ("a = {b = 1}", "!1 tables in braces are not supported")
+        ("[[a]]", "!1 lists of tables are not supported")
+        ("a.b = 1", "!1 names with a dot are not supported, use [tables]")
+        ("\"a\" = 1", "!1 names in quotes are not supported"), ("= 1", "!1 a name is expected here")
+        ("a = [1]", "!1 a list may only hold texts in quotes")
+        ("a = [\"x\" \"y\"]", "!1 a comma or ] is missing in the list")
+        ("a = \"\"\"x\"\"\"", "!1 texts over several lines are not supported")
+        ("a = \"\\q\"", "!1 this character may not follow a backslash")
+        ("a = \"\\ud800\"", "!1 there is no such character")
+        ("a = \"\\Uffffffff\"", "!1 there is no such character")
+        ("a = \"\\u12\"", "!1 a character after a backslash is not complete")
+        ("a = \"\x01\"", "!1 a control character is not allowed here")
+    ] { std.r#test.assert_eq(text, toml_summary(text), expected) }
+}
+
+test "S008 random files are read or refused, never more" {
+    let parts: [str; 26] = [
+        "[", "]", "\"", "'", "=", "\n", "\r\n", "#", ",", ".", "\\", "\\u", "0", "9", "-", "_"
+        "a", "colors", "ansi", "red", "true", " ", "é", "\x01", "#ff0000", "{"
+    ]
+    let rng = std.rand.seeded(8)
+    for _ in 0..3000 {
+        let text: str = ""
+        for _ in 0..rng.below(40) { text.push(parts[rng.below(26)]) }
+        try {
+            let file = read_theme(text)?
+            for m in file.mistakes { assert m.line >= 1 && m.message.len() < 300 }
+        } catch { Mistake { line, .. } => assert line >= 1 }
+        let _ = toml_summary(text)
+    }
+}

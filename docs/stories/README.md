@@ -17,7 +17,7 @@ daily work.
 | 6 | [S005](005-speed-budgets.md) | Startup and typing speed are checked automatically | S004 | M | In review |
 | 7 | [S006](006-resize.md) | Resizing the window reflows the text | S004 | M | In review |
 | 8 | [S007](007-scrollback.md) | Scrolling back through earlier output | S006 | M | In review |
-| 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | Confirmed |
+| 9 | [S008](008-colour-themes.md) | Custom colour themes and settings | S004 | L | In review |
 | 10 | [S009](009-cursors.md) | Different text cursors | S008 | M | Confirmed |
 | 11 | [S010](010-mouse-pointer.md) | A fitting mouse pointer | S008 | S | Confirmed |
 | 12 | [S011](011-copy-and-paste.md) | Select, copy and paste | S007, S010 | L | Confirmed |
