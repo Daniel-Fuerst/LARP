@@ -12,13 +12,26 @@ priv const FRAGMENTS: [str; 44] = [
 priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     for _ in 0..pieces {
-        if rng.below(4) == 0 {
-            out.push_byte(rng.below(256).to_u8())
-        } else {
-            out.push_str(FRAGMENTS[rng.below(FRAGMENTS.len())])
+        match rng.below(8) {
+            0 => out.push_byte(rng.below(256).to_u8())
+            1 | 2 => out.push_str(FRAGMENTS[rng.below(FRAGMENTS.len())])
+            3 | 4 => out.push_str("一二a三")
+            _ => push_random_sequence(mut out, mut rng)
         }
     }
     out
+}
+
+/// A complete control sequence. Small numbers, because those hit the interesting places on a small
+/// screen.
+priv fn push_random_sequence(mut out: std.bytes.Bytes, mut rng: std.rand.Rng) {
+    let finals = "@ABCDEFGHIJKLMPSTXZ`abdefgmrsuhl"
+    out.push_str("\x1b[")
+    for i in 0..rng.below(3) {
+        if i > 0 { out.push_byte(';') }
+        out.push_u64(rng.below(12))
+    }
+    out.push_byte(finals.byte(rng.below(finals.len())))
 }
 
 /// What has to be true after any output.
@@ -26,17 +39,22 @@ priv fn check_state(t: Terminal) needs { std.test.Asserts } {
     assert t.cursor.row < t.rows && t.cursor.column < t.columns
     assert t.top < t.bottom && t.bottom <= t.rows
     assert t.styles.count <= t.styles.styles.len()
-    let seen: Vec<bool> = Vec.filled<bool>(t.rows, false)
-    for row in 0..t.rows {
-        let start = t.grid.starts[row]
-        assert start % t.columns == 0 && !seen[start / t.columns]
-        seen[start / t.columns] = true
-        for column in 0..t.columns {
-            let cell = t.cell(row, column)
-            assert cell.style_number().to_u64() < t.styles.count
+    check_grid(t.grid, t.styles.count)
+    check_grid(t.hidden_grid, t.styles.count)
+}
+
+priv fn check_grid(g: Grid, styles: u64) needs { std.test.Asserts } {
+    let seen: Vec<bool> = Vec.filled<bool>(g.rows, false)
+    for row in 0..g.rows {
+        let start = g.starts[row]
+        assert start % g.columns == 0 && !seen[start / g.columns]
+        seen[start / g.columns] = true
+        for column in 0..g.columns {
+            let cell = cell_at(g, row, column)
+            assert cell.style_number().to_u64() < styles
             // The halves of a wide character only appear together.
-            if cell.is_wide() { assert column + 1 < t.columns && t.cell(row, column + 1).is_tail() }
-            if cell.is_tail() { assert column > 0 && t.cell(row, column - 1).is_wide() }
+            if cell.is_wide() { assert column + 1 < g.columns && cell_at(g, row, column + 1).is_tail() }
+            if cell.is_tail() { assert column > 0 && cell_at(g, row, column - 1).is_wide() }
         }
     }
 }
@@ -138,6 +156,20 @@ test "S001 more colours than the style table holds" {
         }
         assert t.style_of(t.cell(k / 20, k % 20)).foreground == expected
     }
+}
+
+test "S001 dropping unused styles keeps those of the hidden screen" {
+    let t = Terminal.new(10, 2)
+    // Styles that are gone again, so that the later ones have to get new numbers.
+    for i in 0..20 { t.feed("\x1b[38;5;${i + 100}mx") }
+    t.feed("\x1b[m\x1b[2J\x1b[H")
+    t.feed("\x1b[32mgreen\x1b[0;1;45mX\x1b[?1049h")
+    for i in 0..t.styles.styles.len() * 3 { t.feed("\x1b[38;2;1;${i / 256};${i % 256}mx") }
+    check_state(t)
+    t.feed("\x1b[?1049l")
+    assert text_of_screen(t) == "greenX\n"
+    assert t.style_of(t.cell(0, 4)) == Style { foreground: .Palette(2), ..Style.plain() }
+    assert t.style_of(t.cell(0, 5)) == Style { background: .Palette(5), bold: true, ..Style.plain() }
 }
 
 test "S001 ordinary output does not allocate" {

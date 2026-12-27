@@ -81,6 +81,11 @@ test "S001 parser reads control sequences" {
     assert_recognised(b"\x1b[38:2::1:2:3;4m", "[csi 109 38:2:0:1:2:3 4]")
 }
 
+test "S001 parser forgets the previous sequence" {
+    assert_recognised(b"\x1b[?4:3m\x1b[4;3m", "[csi 63 109 4:3][csi 109 4 3]")
+    assert_recognised(b"\x1b[7 q\x1b[q", "[csi 32 113 7][csi 113]")
+}
+
 test "S001 parser runs control characters inside a sequence" {
     assert_recognised(b"\x1b[3\n;4H", "<10>[csi 72 3 4]")
 }
