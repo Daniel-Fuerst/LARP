@@ -101,7 +101,9 @@ missing. Always measure all benchmarks together, because `-k` builds a smaller p
 
 ## Settings and themes (S008)
 
-`bench_s008_settings_and_theme` reads settings and a theme that sets every value: 0.002 ms. The limit is
+`bench_s016_settings_and_theme` reads settings and a theme that sets every value: 0.008 ms. It replaces
+`bench_s008_settings_and_theme`, whose theme was always refused at line 21, so that it measured much less
+than it said. A test now makes sure that its theme is read. The limit is
 1 ms. Finding and opening the files comes on top and is part of the time to the first frame.
 
 ## Drawing (S003)

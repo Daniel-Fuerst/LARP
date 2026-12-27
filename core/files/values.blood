@@ -5,19 +5,31 @@ namespace larp.core
 
 pub struct ValueReader {
     priv entries: Vec<Entry>
+    /// For every entry whether a value was read from it.
+    priv is_read: Vec<bool>
+    /// Where to look first. Most files name the values in the order in which LARP reads them.
+    priv next: u64
     /// All names there are, whether the file sets them or not.
     priv names: Vec<str>
     priv mistakes: Vec<Mistake>
 }
 
 priv fn new_value_reader(move entries: Vec<Entry>) -> ValueReader {
-    ValueReader { entries, names: [], mistakes: [] }
+    let is_read = Vec.filled<bool>(entries.len(), false)
+    ValueReader { entries, is_read, next: 0, names: Vec.with_capacity<str>(128), mistakes: [] }
 }
 
 /// The place of the entry with this name.
 priv fn take_entry(mut r: ValueReader, name: str) -> Option<u64> {
     r.names.push(name.clone())
-    for i in 0..r.entries.len() { if r.entries[i].name == name { return .Some(i) } }
+    let count = r.entries.len()
+    for n in 0..count {
+        let i = if r.next + n < count { r.next + n } else { r.next + n - count }
+        if r.entries[i].name != name { continue }
+        r.is_read[i] = true
+        r.next = if i + 1 < count { i + 1 } else { 0 }
+        return .Some(i)
+    }
     .None
 }
 
@@ -133,8 +145,9 @@ priv fn read_words(mut r: ValueReader, name: str, default: str) -> str {
 
 /// To be called last: reports entries that no value was read from.
 priv fn refuse_unknown(mut r: ValueReader) {
-    for entry in r.entries {
-        if r.names.any(|name| name == entry.name) { continue }
+    for i in 0..r.entries.len() {
+        if r.is_read[i] { continue }
+        let entry = r.entries[i]
         let message = "${shortened(entry.name)} is unknown"
         if closest_name(r.names, entry.name) is .Some(name) {
             message.push(", did you mean $name?")
