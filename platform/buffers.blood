@@ -1,0 +1,88 @@
+// Memory shared with the compositor. LARP draws into its own memory and copies the lines that
+// changed, because the compositor may still be reading a buffer while the next frame is drawn.
+namespace larp.platform
+
+/// Lines of pixels, from `from` up to but not including `to`.
+@derive(Copy, Eq, Show)
+pub struct Band { pub from: u64, pub to: u64 }
+
+priv struct Buffer {
+    object: u64
+    pool: u64
+    /// Where the pixels are, and how many bytes there are room for.
+    memory: u64
+    capacity: u64
+    width: u64
+    height: u64
+    /// The compositor is using it.
+    is_busy: bool
+    /// Lines that changed since this buffer was last shown.
+    stale: Vec<bool>
+}
+
+/// Two would do if the compositor always gave one back in time. It may hold on to one.
+priv const MAX_BUFFERS: u64 = 3
+
+priv fn new_buffer(shm: u64, queue: u64, size: u64) -> Option<Buffer>
+    needs { System, Wayland } {
+    // Some room to grow, so that dragging the window's edge does not need new memory every time.
+    let capacity = size + size / 4
+    let file = try { System.memfd_create(c"larp", MFD_CLOEXEC)? } catch {
+        std.os.Errno { .. } => return .None
+    }
+    let is_long = try { System.ftruncate(file, capacity.to_i64())? == 0 } catch {
+        std.os.Errno { .. } => false
+    }
+    let memory = if is_long {
+        System.mmap(0, capacity, PROT_READ_WRITE, MAP_SHARED, file, 0)
+    } else { MAP_FAILED }
+    if memory == MAP_FAILED {
+        let _ = System.close(file)
+        return .None
+    }
+    let arguments = [0u64, file.to_u64(), capacity]
+    let pool = create(shm, SHM_CREATE_POOL, .ShmPool, arguments, queue)
+    let _ = System.close(file)
+    .Some(Buffer {
+        object: 0, pool, memory, capacity, width: 0, height: 0, is_busy: false, stale: []
+    })
+}
+
+/// Gives an idle buffer a new size. Nothing in it is up to date afterwards.
+priv fn set_buffer_size(mut b: Buffer, queue: u64, width: u64, height: u64) needs { Wayland } {
+    destroy(b.object, BUFFER_DESTROY)
+    let arguments = [0u64, 0, width, height, width * 4, FORMAT_XRGB8888]
+    b.object = create(b.pool, POOL_CREATE_BUFFER, .Buffer, arguments, queue)
+    b.width = width
+    b.height = height
+    b.stale.clear()
+    for _ in 0..height { b.stale.push(true) }
+}
+
+priv fn free_buffer(b: Buffer) needs { System, Wayland } {
+    destroy(b.object, BUFFER_DESTROY)
+    destroy(b.pool, POOL_DESTROY)
+    let _ = System.munmap(b.memory, b.capacity)
+}
+
+priv fn mark_stale(mut b: Buffer, band: Band) {
+    for line in band.from..std.num.min(band.to, b.stale.len()) { b.stale[line] = true }
+}
+
+/// Copies all lines that are not up to date.
+priv fn refresh_buffer(mut b: Buffer, pixels: [u32]) needs { System } {
+    let line: u64 = 0
+    while line < b.height {
+        if !b.stale[line] {
+            line = line + 1
+            continue
+        }
+        let from = line
+        while line < b.height && b.stale[line] {
+            b.stale[line] = false
+            line = line + 1
+        }
+        let part = pixels[from * b.width..line * b.width]
+        System.copy_pixels(b.memory + from * b.width * 4, part, part.len() * 4)
+    }
+}

@@ -1,0 +1,78 @@
+namespace larp.platform
+
+test "S003 a window opens, shows frames and is told when the next one makes sense" {
+    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let w = open_test_window(c)?
+        w.set_natural_size(400, 300)
+        assert !w.can_show()
+        assert await_event(mut w) is .Some(.Resized)
+        assert w.size() == (400, 300)
+        let pixels = Vec.filled<u32>(400 * 300, 0x204060)
+        for _ in 0..10 {
+            assert await_frame(mut w)
+            w.show(pixels, [Band { from: 0, to: 300 }])
+            assert !w.can_show()
+        }
+        assert await_frame(mut w)
+        assert Wayland.wl_display_get_error(w.display) == 0
+        assert w.buffers.len() <= MAX_BUFFERS
+        w.close()
+        stop_compositor(move c)?
+    }
+}
+
+test "S003 the window follows the scale of the display with whole pixels" {
+    provide { System, Wayland, std.Unsafe, std.sys.Host } {
+        let c = start_compositor()?
+        let w = open_test_window(c)?
+        w.set_natural_size(500, 400)
+        assert await_event(mut w) is .Some(.Resized)
+        let pixels = Vec.filled<u32>(500 * 400, 0x204060)
+        w.show(pixels, [Band { from: 0, to: 400 }])
+        for (name, scale) in [("1.25", 150u64), ("2", 240u64)] {
+            assert change_scale(c, name)
+            for _ in 0..5 { if w.scale() != scale { let _ = await_event(mut w) } }
+            assert w.scale() == scale
+            // The window keeps its size on the desktop, so it gets more pixels.
+            assert w.size() == (500 * scale / 120, 400 * scale / 120)
+            let more = Vec.filled<u32>(w.size().0 * w.size().1, 0x204060)
+            assert await_frame(mut w)
+            w.show(more, [Band { from: 0, to: w.size().1 }])
+            assert await_frame(mut w)
+            assert Wayland.wl_display_get_error(w.display) == 0
+        }
+        w.close()
+        stop_compositor(move c)?
+    }
+}
+
+test "S003 a buffer catches up with everything it missed" {
+    provide { System, std.Unsafe } {
+        let memory = System.realloc(0, 4 * 4 * 4)
+        let b = Buffer {
+            object: 0, pool: 0, memory, capacity: 64, width: 4, height: 4, is_busy: false
+            stale: Vec.filled<bool>(4, false)
+        }
+        let pixels = Vec.filled<u32>(16, 1)
+        mark_stale(mut b, Band { from: 0, to: 4 })
+        refresh_buffer(mut b, pixels)
+        for i in 0..16u64 { pixels[i] = 2 }
+        mark_stale(mut b, Band { from: 1, to: 2 })
+        mark_stale(mut b, Band { from: 3, to: 9 })
+        refresh_buffer(mut b, pixels)
+        let shown: std.ffi.Ptr<u32> = std.ffi.Ptr.from_raw(memory)
+        assert [shown.read_at(line * 4) for line in 0..4u64] == [1u32, 2, 1, 2]
+    }
+}
+
+test "S003 without Wayland there is a message that says so" {
+    provide { System, Wayland, std.Unsafe } {
+        let message = try {
+            let w = open_window_at(0, "test")?
+            w.close()
+            "opened"
+        } catch { WindowError { message } => message }
+        assert message.contains("Wayland")
+    }
+}

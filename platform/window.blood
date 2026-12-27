@@ -1,0 +1,371 @@
+// The window. It hands out simple events and takes finished pixels; no Wayland type leaves it.
+namespace larp.platform
+
+@derive(Copy, Eq, Show)
+pub enum WindowEvent {
+    /// The size or the scale may be different. The window has to be drawn anew.
+    Resized
+    /// The user wants to close the window.
+    CloseRequested
+    /// The connection to the compositor is gone.
+    Lost
+}
+
+@derive(Eq, Show)
+pub struct WindowError { pub message: str }
+
+/// The scale of the display counts in this many parts, as in Wayland. 120 is the normal size.
+pub const SCALE_ONE: u64 = 120
+
+/// Sizes in this file are pixels of the display, except where they are called logical.
+pub linear struct Window {
+    priv display: u64
+    /// Address of the event queue. It stays in C memory because the library writes to it.
+    priv queue: u64
+    /// Events copied out of the queue, and the position of the next one.
+    priv words: Vec<u64>
+    priv position: u64
+
+    priv registry: u64
+    priv globals: Globals
+    priv surface: u64
+    priv xdg_surface: u64
+    priv toplevel: u64
+    priv viewport: u64
+    priv fractional_scale: u64
+    /// Announces when the next frame makes sense. Zero if none is awaited.
+    priv frame: u64
+    priv buffers: Vec<Buffer>
+
+    /// Size the compositor asked for, zero if it leaves the choice to us.
+    priv asked_width: u64
+    priv asked_height: u64
+    priv natural_width: u64
+    priv natural_height: u64
+    priv scale: u64
+    /// The serial of a size that has not been answered yet.
+    priv serial: Option<u64>
+    /// What the last frame was shown with: logical width and height.
+    priv shown: (u64, u64)
+    priv is_configured: bool
+}
+
+/// The services of the compositor. Zero for what it does not offer.
+@derive(Copy)
+priv struct Globals {
+    compositor: u64 = 0
+    shm: u64 = 0
+    wm_base: u64 = 0
+    viewporter: u64 = 0
+    fractional_scales: u64 = 0
+    decorations: u64 = 0
+}
+
+/// Connects to the compositor of this session and asks for a window. It appears with the first
+/// `show`.
+pub fn open_window(title: str) -> Window needs { Native, Wayland } fails { WindowError } {
+    open_window_at(Wayland.wl_display_connect(0), title)?
+}
+
+priv fn open_window_at(display: u64, title: str) -> Window
+    needs { Native, Wayland } fails { WindowError } {
+    if display == 0 {
+        fail WindowError { message: "no Wayland display. LARP needs a Wayland session" }
+    }
+    let queue = System.realloc(0, 24)
+    let empty: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(queue)
+    empty.write(CQueue { words: 0, capacity: 0, used: 0 })
+    let registry = create_version(display, DISPLAY_GET_REGISTRY, .Registry, 1, [0], queue)
+    let w = Window {
+        display, queue, words: [], position: 0, registry, globals: Globals {}, surface: 0
+        xdg_surface: 0, toplevel: 0, viewport: 0, fractional_scale: 0, frame: 0, buffers: []
+        asked_width: 0, asked_height: 0, natural_width: 640, natural_height: 480, scale: SCALE_ONE
+        serial: .None, shown: (0, 0), is_configured: false
+    }
+    let _ = Wayland.wl_display_roundtrip(display)
+    while w.next_event().is_some() {}
+    let g = w.globals
+    if g.compositor == 0 || g.shm == 0 || g.wm_base == 0 {
+        w.close()
+        fail WindowError { message: "the Wayland compositor does not support normal windows" }
+    }
+    w.surface = create(g.compositor, COMPOSITOR_CREATE_SURFACE, .Surface, [0], queue)
+    if g.viewporter != 0 && g.fractional_scales != 0 {
+        let arguments = [0u64, w.surface]
+        w.viewport = create(g.viewporter, VIEWPORTER_GET_VIEWPORT, .Viewport, arguments, queue)
+        w.fractional_scale =
+            create(g.fractional_scales, FRACTIONAL_SCALE_GET, .FractionalScale, arguments, queue)
+    }
+    w.xdg_surface = create(g.wm_base, WM_BASE_GET_SURFACE, .XdgSurface, [0, w.surface], queue)
+    w.toplevel = create(w.xdg_surface, XDG_SURFACE_GET_TOPLEVEL, .Toplevel, [0], queue)
+    w.set_title(title)
+    send(w.toplevel, TOPLEVEL_SET_APP_ID, [c"larp".as_ptr()])
+    if g.decorations != 0 {
+        let arguments = [0u64, w.toplevel]
+        let d = create(g.decorations, DECORATION_MANAGER_GET, .Decoration, arguments, queue)
+        send(d, DECORATION_SET_MODE, [DECORATION_BY_COMPOSITOR])
+    }
+    send(w.surface, SURFACE_COMMIT, [])
+    let _ = Wayland.wl_display_flush(display)
+    w
+}
+
+pub fn Window.close(move w: Window) needs { System, Wayland } {
+    let Window { display, queue, buffers, surface, xdg_surface, toplevel, .. } = move w
+    for b in buffers { free_buffer(b) }
+    destroy(toplevel, TOPLEVEL_DESTROY)
+    destroy(xdg_surface, XDG_SURFACE_DESTROY)
+    destroy(surface, SURFACE_DESTROY)
+    Wayland.wl_display_disconnect(display)
+    let _ = queue
+}
+
+pub fn Window.set_title(w: Window, title: str) needs { Wayland } {
+    provide { std.mem.Arena } {
+        let text = std.ffi.CStr.from_str(title) ?? c"LARP"
+        send(w.toplevel, TOPLEVEL_SET_TITLE, [text.as_ptr()])
+    }
+}
+
+/// The size to use while the compositor leaves the choice to LARP.
+pub fn Window.set_natural_size(mut w: Window, width: u64, height: u64) {
+    w.natural_width = width
+    w.natural_height = height
+}
+
+priv fn logical_size(w: Window) -> (u64, u64) {
+    let half = w.scale / 2
+    let width = if w.asked_width > 0 { w.asked_width } else {
+        (w.natural_width * SCALE_ONE + half) / w.scale
+    }
+    let height = if w.asked_height > 0 { w.asked_height } else {
+        (w.natural_height * SCALE_ONE + half) / w.scale
+    }
+    (std.num.max(width, 1), std.num.max(height, 1))
+}
+
+/// Width and height the next frame has to have.
+pub fn Window.size(w: Window) -> (u64, u64) {
+    let (width, height) = logical_size(w)
+    (scaled(width, w.scale), scaled(height, w.scale))
+}
+
+priv fn scaled(logical: u64, scale: u64) -> u64 {
+    std.num.max((logical * scale + SCALE_ONE / 2) / SCALE_ONE, 1)
+}
+
+/// The scale of the display in parts of `SCALE_ONE`.
+pub fn Window.scale(w: Window) -> u64 { w.scale }
+
+/// A frame would be shown now. False while the last one is still on its way or the window is
+/// hidden.
+pub fn Window.can_show(w: Window) -> bool {
+    if !w.is_configured || w.frame != 0 { return false }
+    if w.buffers.len() < MAX_BUFFERS { return true }
+    for b in w.buffers { if !b.is_busy { return true } }
+    false
+}
+
+/// Shows a frame. `pixels` holds the whole window, `changed` the lines that differ from the last
+/// frame. Only when `can_show` says so.
+pub fn Window.show(mut w: Window, pixels: [u32], changed: [Band]) needs { System, Wayland } {
+    let (width, height) = w.size()
+    for i in 0..w.buffers.len() {
+        for band in changed { mark_stale(mut w.buffers[i], band) }
+    }
+    let .Some(i) = idle_buffer(mut w, width, height) else { return }
+    refresh_buffer(mut w.buffers[i], pixels)
+    if w.serial is .Some(serial) {
+        send(w.xdg_surface, XDG_SURFACE_ACK_CONFIGURE, [serial])
+        w.serial = .None
+    }
+    let logical = logical_size(w)
+    if w.shown != logical || w.viewport == 0 {
+        if w.viewport != 0 {
+            send(w.viewport, VIEWPORT_SET_DESTINATION, [logical.0, logical.1])
+        } else if Wayland.wl_proxy_get_version(w.surface) >= 3 {
+            send(w.surface, SURFACE_SET_BUFFER_SCALE, [w.scale / SCALE_ONE])
+        }
+        w.shown = logical
+    }
+    send(w.surface, SURFACE_ATTACH, [w.buffers[i].object, 0, 0])
+    for band in changed {
+        send(w.surface, SURFACE_DAMAGE_BUFFER, [0, band.from, width, band.to - band.from])
+    }
+    w.frame = create(w.surface, SURFACE_FRAME, .Callback, [0], w.queue)
+    send(w.surface, SURFACE_COMMIT, [])
+    w.buffers[i].is_busy = true
+    let _ = Wayland.wl_display_flush(w.display)
+}
+
+/// The number of a buffer that is free and has this size.
+priv fn idle_buffer(mut w: Window, width: u64, height: u64) -> Option<u64>
+    needs { System, Wayland } {
+    let found: Option<u64> = .None
+    for i in 0..w.buffers.len() { if !w.buffers[i].is_busy { found = .Some(i) } }
+    let size = width * height * 4
+    if found is .Some(i) && w.buffers[i].capacity < size {
+        let old = w.buffers.swap_remove(i) ?? { return .None }
+        free_buffer(old)
+        found = .None
+    }
+    if found.is_none() {
+        let .Some(new) = new_buffer(w.globals.shm, w.queue, size) else { return .None }
+        w.buffers.push(move new)
+        found = .Some(w.buffers.len() - 1)
+    }
+    let i = found ?? 0
+    if w.buffers[i].width != width || w.buffers[i].height != height {
+        set_buffer_size(mut w.buffers[i], w.queue, width, height)
+    }
+    found
+}
+
+// Events
+
+pub fn Window.file(w: Window) -> i32 needs { Wayland } { Wayland.wl_display_get_fd(w.display) }
+
+/// To be called before waiting for `file`. False if there are events already.
+pub fn Window.prepare_wait(mut w: Window) -> bool needs { Native, Wayland } {
+    if w.position < w.words.len() { return false }
+    let _ = Wayland.wl_display_flush(w.display)
+    if Wayland.wl_display_prepare_read(w.display) == 0 { return true }
+    let _ = Wayland.wl_display_dispatch_pending(w.display)
+    take_events(mut w)
+    false
+}
+
+/// To be called after waiting, if `prepare_wait` gave true.
+pub fn Window.finish_wait(mut w: Window, is_readable: bool) needs { Native, Wayland } {
+    if is_readable {
+        let _ = Wayland.wl_display_read_events(w.display)
+    } else {
+        Wayland.wl_display_cancel_read(w.display)
+    }
+    let _ = Wayland.wl_display_dispatch_pending(w.display)
+    take_events(mut w)
+}
+
+/// Copies the events out of C memory, so that everything after this is ordinary code.
+priv fn take_events(mut w: Window) needs { Native } {
+    let at: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(w.queue)
+    let q = at.read()
+    if w.position == w.words.len() {
+        w.words.clear()
+        w.position = 0
+    }
+    let words: std.ffi.Ptr<u64> = std.ffi.Ptr.from_raw(q.words)
+    for i in 0..q.used { w.words.push(words.read_at(i)) }
+    q.used = 0
+    at.write(q)
+}
+
+/// The next event that matters outside. Everything else is dealt with here.
+pub fn Window.next_event(mut w: Window) -> Option<WindowEvent> needs { Native, Wayland } {
+    loop {
+        if w.position >= w.words.len() {
+            take_events(mut w)
+            if w.position >= w.words.len() {
+                let is_lost = Wayland.wl_display_get_error(w.display) != 0
+                return if is_lost { .Some(.Lost) } else { .None }
+            }
+        }
+        let start = w.position
+        let e = RawEvent { object: w.words[start + 1], number: w.words[start + 2].to_u32(), start }
+        w.position = start + w.words[start]
+        if handle_event(mut w, e) is .Some(event) { return .Some(event) }
+    }
+}
+
+priv fn handle_event(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs { Wayland } {
+    if e.object == w.registry {
+        if e.number == 0 { bind_global(mut w, e) }
+        return .None
+    }
+    if e.object == w.frame {
+        Wayland.wl_proxy_destroy(w.frame)
+        w.frame = 0
+        return .None
+    }
+    if e.object == w.globals.wm_base {
+        send(w.globals.wm_base, WM_BASE_PONG, [object_argument(w.words, e, 0) & 0xffffffff])
+        return .None
+    }
+    if e.object == w.toplevel { return handle_toplevel(mut w, e) }
+    if e.object == w.xdg_surface { return handle_configure(mut w, e) }
+    if e.object == w.fractional_scale {
+        return set_scale(mut w, number_argument(w.words, e, 0).to_u64())
+    }
+    if e.object == w.surface {
+        // Without fractional scales, the compositor names a whole one.
+        if e.number == 2 && w.fractional_scale == 0 {
+            return set_scale(mut w, number_argument(w.words, e, 0).to_u64() * SCALE_ONE)
+        }
+        return .None
+    }
+    for i in 0..w.buffers.len() {
+        if w.buffers[i].object == e.object { w.buffers[i].is_busy = false }
+    }
+    .None
+}
+
+priv fn set_scale(mut w: Window, scale: u64) -> Option<WindowEvent> {
+    // At most 16 times as large, so that a wrong number cannot use up the memory.
+    let new = std.num.clamp(scale, SCALE_ONE / 4, SCALE_ONE * 16)
+    if new == w.scale { return .None }
+    w.scale = new
+    if w.is_configured { .Some(.Resized) } else { .None }
+}
+
+priv fn handle_toplevel(mut w: Window, e: RawEvent) -> Option<WindowEvent> {
+    match e.number {
+        0 => {
+            w.asked_width = std.num.max(number_argument(w.words, e, 0), 0).to_u64()
+            w.asked_height = std.num.max(number_argument(w.words, e, 1), 0).to_u64()
+            .None
+        }
+        1 => .Some(.CloseRequested)
+        _ => .None
+    }
+}
+
+priv fn handle_configure(mut w: Window, e: RawEvent) -> Option<WindowEvent> needs { Wayland } {
+    let serial = object_argument(w.words, e, 0) & 0xffffffff
+    if w.is_configured && logical_size(w) == w.shown {
+        // Only the state changed, for example the focus. There is nothing to draw.
+        send(w.xdg_surface, XDG_SURFACE_ACK_CONFIGURE, [serial])
+        send(w.surface, SURFACE_COMMIT, [])
+        return .None
+    }
+    w.serial = .Some(serial)
+    w.is_configured = true
+    .Some(.Resized)
+}
+
+priv fn bind_global(mut w: Window, e: RawEvent) needs { Wayland } {
+    let name = text_argument(w.words, e, 1)
+    let g = w.globals
+    if name == "wl_compositor" {
+        g.compositor = bind(w, e, .Compositor, 6)
+    } else if name == "wl_shm" {
+        g.shm = bind(w, e, .Shm, 1)
+    } else if name == "xdg_wm_base" {
+        g.wm_base = bind(w, e, .WmBase, 2)
+    } else if name == "wp_viewporter" {
+        g.viewporter = bind(w, e, .Viewporter, 1)
+    } else if name == "wp_fractional_scale_manager_v1" {
+        g.fractional_scales = bind(w, e, .FractionalScaleManager, 1)
+    } else if name == "zxdg_decoration_manager_v1" {
+        g.decorations = bind(w, e, .DecorationManager, 1)
+    }
+    w.globals = g
+}
+
+/// Binds a service in the newest version that both sides know.
+priv fn bind(w: Window, e: RawEvent, kind: Interface, newest: u32) -> u64 needs { Wayland } {
+    let offered = number_argument(w.words, e, 2).to_u32()
+    let version = std.num.min(offered, newest)
+    let number = object_argument(w.words, e, 0) & 0xffffffff
+    let arguments = [number, Wayland.interface_name(interface_number(kind)), version.to_u64(), 0]
+    create_version(w.registry, REGISTRY_BIND, kind, version, arguments, w.queue)
+}

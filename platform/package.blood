@@ -1,6 +1,7 @@
 Package {
     name: "larp.platform"
     caps: [.Env, .Stdio]
+    test_caps: [.Env, .Fs, .Stdio]
     deps: [Dep { name: "larp.core", caps: [] }]
     ffi: Ffi {
         symbols: [
@@ -8,7 +9,17 @@ Package {
             "posix_openpt", "grantpt", "unlockpt", "ptsname_r"
             "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
             "sigfillset", "signal", "kill", "waitpid", "pidfd_open"
-            "getuid", "getpwuid"
+            "getuid", "getpwuid", "strlen", "realloc", "memcpy"
+            "larp_on_event", "larp_event_callback", "larp_interface"
+            "larp_interface_name", "wl_display_*", "wl_proxy_*", "epoll_create1", "epoll_ctl"
+            "epoll_wait", "memfd_create", "ftruncate", "mmap", "munmap"
         ]
+        linux: Link {
+            c_sources: [
+                "vendor/addresses.c", "vendor/xdg-shell.c", "vendor/viewporter.c"
+                "vendor/fractional-scale-v1.c", "vendor/xdg-decoration-unstable-v1.c"
+            ]
+            libs: ["wayland-client"]
+        }
     }
 }

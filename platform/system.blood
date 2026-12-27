@@ -40,6 +40,12 @@ pub extern service System {
     fn fcntl(file: i32, command: i32, ...value: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn poll(@ptr mut files: [CPoll], count: u64, milliseconds: i32) -> i32 = "poll"
 
+    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
+    fn epoll_ctl(waiter: i32, action: i32, file: i32, event: CEpollEvent) -> i32
+        fails { std.os.Errno } = "epoll_ctl"
+    fn epoll_wait(waiter: i32, @ptr mut events: [CEpollEvent], count: i32, milliseconds: i32) -> i32
+        fails { std.os.Errno } = "epoll_wait"
+
     fn posix_openpt(flags: i32) -> i32 fails { std.os.Errno } = "posix_openpt"
     fn grantpt(file: i32) -> i32 fails { std.os.Errno } = "grantpt"
     fn unlockpt(file: i32) -> i32 fails { std.os.Errno } = "unlockpt"
@@ -73,6 +79,16 @@ pub extern service System {
     fn waitpid(process: i32, mut status: CNumber, options: i32) -> i32 fails { std.os.Errno } =
         "waitpid"
     fn pidfd_open(process: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
+
+    // Addresses in C memory are plain numbers here.
+    fn strlen(text: u64) -> u64 = "strlen"
+    fn realloc(memory: u64, size: u64) -> u64 = "realloc"
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
+    fn ftruncate(file: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
+    fn mmap(at: u64, size: u64, access: i32, flags: i32, file: i32, from: i64) -> u64 = "mmap"
+    fn munmap(memory: u64, size: u64) -> i32 = "munmap"
+    fn copy_pixels(to: u64, @ptr from: [u32], size: u64) -> u64 = "memcpy"
+    fn copy_memory(to: u64, from: u64, size: u64) -> u64 = "memcpy"
 
     fn getuid() -> u32 = "getuid"
     fn getpwuid(number: u32) -> Option<std.ffi.Ptr<CUser>> = "getpwuid"
@@ -108,3 +124,10 @@ priv const IGNORE_SIGNAL: u64 = 1
 priv const SPAWN_RESETS_SIGNALS: i16 = 0x4
 priv const SPAWN_SETS_SIGNAL_MASK: i16 = 0x8
 priv const SPAWN_STARTS_SESSION: i16 = 0x80
+priv const EPOLL_CTL_ADD: i32 = 1
+priv const MFD_CLOEXEC: u32 = 1
+priv const PROT_READ_WRITE: i32 = 3
+priv const MAP_SHARED: i32 = 1
+priv const MAP_FAILED: u64 = 0xffffffffffffffff
+/// Of `wl_shm`: 32 bits per pixel, blue in the lowest byte.
+priv const FORMAT_XRGB8888: u64 = 1

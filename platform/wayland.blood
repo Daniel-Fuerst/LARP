@@ -1,0 +1,105 @@
+// Calls into the Wayland library. Objects are addresses in C memory, and zero means none.
+namespace larp.platform
+
+pub extern service Wayland {
+    fn wl_display_connect(name: u64) -> u64 = "wl_display_connect"
+    fn wl_display_disconnect(display: u64) = "wl_display_disconnect"
+    fn wl_display_get_fd(display: u64) -> i32 = "wl_display_get_fd"
+    fn wl_display_get_error(display: u64) -> i32 = "wl_display_get_error"
+    fn wl_display_flush(display: u64) -> i32 = "wl_display_flush"
+    fn wl_display_roundtrip(display: u64) -> i32 = "wl_display_roundtrip"
+    fn wl_display_dispatch_pending(display: u64) -> i32 = "wl_display_dispatch_pending"
+    fn wl_display_prepare_read(display: u64) -> i32 = "wl_display_prepare_read"
+    fn wl_display_read_events(display: u64) -> i32 = "wl_display_read_events"
+    fn wl_display_cancel_read(display: u64) = "wl_display_cancel_read"
+    fn wl_proxy_marshal_array_flags(
+        object: u64, request: u32, interface: u64, version: u32, flags: u32, @ptr arguments: [u64]
+    ) -> u64 = "wl_proxy_marshal_array_flags"
+    fn wl_proxy_add_dispatcher(object: u64, callback: u64, queue: u64, data: u64) -> i32 =
+        "wl_proxy_add_dispatcher"
+    fn wl_proxy_get_version(object: u64) -> u32 = "wl_proxy_get_version"
+    fn wl_proxy_destroy(object: u64) = "wl_proxy_destroy"
+    fn event_callback() -> u64 = "larp_event_callback"
+    fn interface(number: i32) -> u64 = "larp_interface"
+    fn interface_name(number: i32) -> u64 = "larp_interface_name"
+}
+
+/// The tables of the protocols, in the order of `vendor/addresses.c`.
+@derive(Copy, Eq)
+priv enum Interface {
+    Registry, Compositor, Surface, Shm, ShmPool, Buffer, Callback, Seat, WmBase, XdgSurface
+    Toplevel, Viewporter, Viewport, FractionalScaleManager, FractionalScale, DecorationManager
+    Decoration
+}
+
+priv fn interface_number(i: Interface) -> i32 {
+    match i {
+        .Registry => 0, .Compositor => 1, .Surface => 2, .Shm => 3, .ShmPool => 4, .Buffer => 5
+        .Callback => 6, .Seat => 7, .WmBase => 8, .XdgSurface => 9, .Toplevel => 10
+        .Viewporter => 11, .Viewport => 12, .FractionalScaleManager => 13, .FractionalScale => 14
+        .DecorationManager => 15, .Decoration => 16
+    }
+}
+
+// Numbers of the requests LARP sends, from the protocol files.
+priv const DISPLAY_GET_REGISTRY: u32 = 1
+priv const REGISTRY_BIND: u32 = 0
+priv const COMPOSITOR_CREATE_SURFACE: u32 = 0
+priv const SURFACE_DESTROY: u32 = 0
+priv const SURFACE_ATTACH: u32 = 1
+priv const SURFACE_FRAME: u32 = 3
+priv const SURFACE_COMMIT: u32 = 6
+priv const SURFACE_SET_BUFFER_SCALE: u32 = 8
+priv const SURFACE_DAMAGE_BUFFER: u32 = 9
+priv const SHM_CREATE_POOL: u32 = 0
+priv const POOL_CREATE_BUFFER: u32 = 0
+priv const POOL_DESTROY: u32 = 1
+priv const BUFFER_DESTROY: u32 = 0
+priv const WM_BASE_GET_SURFACE: u32 = 2
+priv const WM_BASE_PONG: u32 = 3
+priv const XDG_SURFACE_DESTROY: u32 = 0
+priv const XDG_SURFACE_GET_TOPLEVEL: u32 = 1
+priv const XDG_SURFACE_ACK_CONFIGURE: u32 = 4
+priv const TOPLEVEL_DESTROY: u32 = 0
+priv const TOPLEVEL_SET_TITLE: u32 = 2
+priv const TOPLEVEL_SET_APP_ID: u32 = 3
+priv const VIEWPORTER_GET_VIEWPORT: u32 = 1
+priv const VIEWPORT_SET_DESTINATION: u32 = 2
+priv const FRACTIONAL_SCALE_GET: u32 = 1
+priv const DECORATION_MANAGER_GET: u32 = 1
+priv const DECORATION_SET_MODE: u32 = 1
+priv const DECORATION_BY_COMPOSITOR: u64 = 2
+
+/// Sends a request that creates nothing.
+priv fn send(object: u64, request: u32, arguments: [u64]) needs { Wayland } {
+    let version = Wayland.wl_proxy_get_version(object)
+    let _ = Wayland.wl_proxy_marshal_array_flags(object, request, 0, version, 0, arguments)
+}
+
+/// Sends a request that creates an object. Its place among the arguments holds a zero. The events
+/// of the new object go to `queue`.
+priv fn create(object: u64, request: u32, kind: Interface, arguments: [u64], queue: u64) -> u64
+    needs { Wayland } {
+    create_version(object, request, kind, Wayland.wl_proxy_get_version(object), arguments, queue)
+}
+
+priv fn create_version(
+    object: u64, request: u32, kind: Interface, version: u32, arguments: [u64], queue: u64
+) -> u64 needs { Wayland } {
+    let table = Wayland.interface(interface_number(kind))
+    let new = Wayland.wl_proxy_marshal_array_flags(object, request, table, version, 0, arguments)
+    if new != 0 {
+        let _ = Wayland.wl_proxy_add_dispatcher(new, Wayland.event_callback(), queue, 0)
+    }
+    new
+}
+
+/// Sends the request that ends an object and forgets it.
+priv fn destroy(object: u64, request: u32) needs { Wayland } {
+    if object == 0 { return }
+    let version = Wayland.wl_proxy_get_version(object)
+    let _ = Wayland.wl_proxy_marshal_array_flags(object, request, 0, version, 1, [])
+}
+
+/// A signed number as an argument.
+priv fn signed(n: i32) -> u64 { n.to_u32().to_u64() }

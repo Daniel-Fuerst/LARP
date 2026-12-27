@@ -51,9 +51,13 @@ test "S002 the program leads its own session with the terminal as controlling te
 test "S002 the interrupt character stops only the program in the foreground" {
     provide { System, std.Unsafe, std.sys.SystemEnv } {
         let shell = start_command(["/bin/bash", "--norc", "-i"], SMALL)?
-        let _ = shell.write(std.bytes.of_str("echo go$$((40 + 2)); sleep 100\n"))
+        // Bash throws away what was typed before it is ready, so wait for the prompt.
+        assert read_until(shell, "$$ ").contains("$$ ")
+        let _ = shell.write(std.bytes.of_str("sh -c 'echo go$$((40 + 2)); exec sleep 100'\n"))
+        // Printed by the program itself, so it is in the foreground when the interrupt comes.
         assert read_until(shell, "go42").contains("go42")
         let _ = shell.write([3u8])
+        assert read_until(shell, "$$ ").contains("$$ ")
         let _ = shell.write(std.bytes.of_str("echo alive$$((40 + 2))\n"))
         assert read_until(shell, "alive42").contains("alive42")
         shell.close()

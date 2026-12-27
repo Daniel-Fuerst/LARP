@@ -1,0 +1,45 @@
+namespace larp.platform
+
+priv fn drain(queue: CQueue) -> Vec<u64> needs { Native } {
+    let words: std.ffi.Ptr<u64> = std.ffi.Ptr.from_raw(queue.words)
+    [words.read_at(i) for i in 0..queue.used]
+}
+
+/// Puts words into C memory, where events come from, and gives their address.
+priv fn in_c(words: [u64]) -> u64 needs { Native } {
+    let address = System.realloc(0, words.len() * 8)
+    let to: std.ffi.MutPtr<u64> = std.ffi.MutPtr.from_raw(address)
+    for i in 0..words.len() { to.write_at(i, words[i]) }
+    address
+}
+
+test "S003 events keep their numbers, texts and arrays" {
+    provide { System, std.Unsafe, std.mem.Arena } {
+        let queue: std.ffi.MutPtr<CQueue> = std.ffi.MutPtr.from_raw(in_c([0, 0, 0]))
+        // Three numbers of 32 bits.
+        let numbers = in_c([(8u64 << 32) | 7, 9])
+        let array = in_c([12, 12, numbers])
+        // As in `global`: a number, a text, then a new kind of argument after a version digit.
+        let text = c"wl_compositor"
+        let message = CMessage { name: 0, signature: c"u?s2a".as_ptr(), types: 0 }
+        for round in 0..3u64 {
+            let arguments = in_c([round, text.as_ptr(), array])
+            record_event(queue, 42, 5, message, std.ffi.Ptr.from_raw(arguments))
+        }
+        let words = drain(queue.read())
+        let start: u64 = 0
+        for round in 0..3u64 {
+            let e = RawEvent { object: words[start + 1], number: words[start + 2].to_u32(), start }
+            assert e.object == 42
+            assert e.number == 5
+            assert number_argument(words, e, 0) == round.to_i32()
+            assert text_argument(words, e, 1) == "wl_compositor"
+            assert array_length(words, e, 2) == 3
+            assert array_item(words, e, 2, 0) == 7
+            assert array_item(words, e, 2, 1) == 8
+            assert array_item(words, e, 2, 2) == 9
+            start = start + words[start]
+        }
+        assert start == words.len()
+    }
+}

@@ -1,0 +1,121 @@
+// How Wayland's events reach Blood. The library calls one function for every event of every object.
+// That function only appends the event to a queue in C memory; ordinary code reads the queue
+// afterwards. So nothing of LARP runs inside a callback.
+namespace larp.platform
+
+/// The queue: records of 8-byte words, one after the other.
+/// A record is: its length in words, the object, the event's number, and one word per argument. The
+/// word of a text or an array is the position of its bytes in the record; the word at that position
+/// is their number, and the bytes follow.
+@repr(C) @derive(Copy)
+priv struct CQueue { words: u64, capacity: u64, used: u64 }
+
+@repr(C) @derive(Copy)
+priv struct CMessage { name: u64, signature: u64, types: u64 }
+
+@repr(C) @derive(Copy)
+priv struct CArray { size: u64, capacity: u64, data: u64 }
+
+@c_fn("larp_on_event")
+priv fn on_event(
+    queue: std.ffi.MutPtr<CQueue>, object: u64, number: u32, message: std.ffi.Ptr<CMessage>
+    arguments: std.ffi.Ptr<u64>
+) -> i32 {
+    provide { System, std.Unsafe } { record_event(queue, object, number, message.read(), arguments) }
+    0
+}
+
+priv fn record_event(
+    queue: std.ffi.MutPtr<CQueue>, object: u64, number: u32, message: CMessage
+    arguments: std.ffi.Ptr<u64>
+) needs { Native } {
+    let q = queue.read()
+    let start = q.used
+    // An event has at most 20 arguments. Texts and arrays make room for themselves.
+    reserve_words(mut q, start + 32)
+    let count: u64 = 0
+    let signature: std.ffi.Ptr<u8> = std.ffi.Ptr.from_raw(message.signature)
+    let i: u64 = 0
+    while signature.read_at(i) != 0 {
+        let kind = signature.read_at(i)
+        i = i + 1
+        // Digits are the version and `?` marks what may be missing. Neither is an argument.
+        if kind == '?' || std.text.is_ascii_digit(kind) { continue }
+        put_word(q, start + 3 + count, arguments.read_at(count))
+        count = count + 1
+    }
+    let used = start + 3 + count
+    let at: u64 = 0
+    i = 0
+    while signature.read_at(i) != 0 {
+        let kind = signature.read_at(i)
+        i = i + 1
+        if kind == '?' || std.text.is_ascii_digit(kind) { continue }
+        if kind == 's' || kind == 'a' {
+            let address = arguments.read_at(at)
+            let (data, size) = if address == 0 {
+                (0u64, 0u64)
+            } else if kind == 's' {
+                (address, System.strlen(address))
+            } else {
+                let array: std.ffi.Ptr<CArray> = std.ffi.Ptr.from_raw(address)
+                (array.read().data, array.read().size)
+            }
+            let words = (size + 7) / 8
+            reserve_words(mut q, used + words + 1)
+            put_word(q, start + 3 + at, used - start)
+            put_word(q, used, size)
+            if size > 0 { System.copy_memory(q.words + (used + 1) * 8, data, size) }
+            used = used + words + 1
+        }
+        at = at + 1
+    }
+    put_word(q, start, used - start)
+    put_word(q, start + 1, object)
+    put_word(q, start + 2, number.to_u64())
+    q.used = used
+    queue.write(q)
+}
+
+priv fn put_word(q: CQueue, at: u64, value: u64) needs { std.Unsafe } {
+    let words: std.ffi.MutPtr<u64> = std.ffi.MutPtr.from_raw(q.words)
+    words.write_at(at, value)
+}
+
+priv fn reserve_words(mut q: CQueue, needed: u64) needs { System } {
+    if needed <= q.capacity { return }
+    let capacity = std.num.max(needed * 2, 4096)
+    q.words = System.realloc(q.words, capacity * 8)
+    q.capacity = capacity
+}
+
+/// One event, taken out of the queue. Its data stay in the buffer they were copied to.
+@derive(Copy)
+priv struct RawEvent { object: u64, number: u32, start: u64 }
+
+/// Argument `i` as a whole number.
+priv fn number_argument(words: [u64], e: RawEvent, i: u64) -> i32 {
+    words[e.start + 3 + i].to_u32().to_i32()
+}
+
+priv fn object_argument(words: [u64], e: RawEvent, i: u64) -> u64 { words[e.start + 3 + i] }
+
+/// Where the bytes of a text or an array start in `words`, and how many there are.
+priv fn bytes_argument(words: [u64], e: RawEvent, i: u64) -> (u64, u64) {
+    let at = e.start + words[e.start + 3 + i]
+    (at + 1, words[at])
+}
+
+priv fn text_argument(words: [u64], e: RawEvent, i: u64) -> str {
+    let (at, size) = bytes_argument(words, e, i)
+    let bytes = std.bytes.Bytes.with_capacity(size)
+    for n in 0..size { bytes.push_byte((words[at + n / 8] >> (n % 8 * 8)).to_u8()) }
+    bytes.to_str() ?? ""
+}
+
+/// An array of 32-bit numbers.
+priv fn array_length(words: [u64], e: RawEvent, i: u64) -> u64 { bytes_argument(words, e, i).1 / 4 }
+priv fn array_item(words: [u64], e: RawEvent, i: u64, n: u64) -> u32 {
+    let (at, _) = bytes_argument(words, e, i)
+    (words[at + n / 2] >> (n % 2 * 32)).to_u32()
+}
