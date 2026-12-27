@@ -1,0 +1,174 @@
+// Decides whether a change is slower than its baseline. Works on plain numbers, so that the rules are
+// tested with fixed values; running the benchmarks is the job of `main.blood`.
+namespace larp.tools
+
+/// The times of one benchmark, one per run, in picoseconds per iteration.
+pub struct Series { pub name: str, pub times_ps: Vec<u64> }
+
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    Same
+    Faster
+    Slower
+    /// Above the tolerance, but too scattered to be sure.
+    Unclear
+    New
+    Removed
+}
+
+/// An unclear result fails as well: passing it would let a real regression through in silence.
+pub fn Outcome.fails_the_check(o: Outcome) -> bool {
+    o == .Slower || o == .Unclear
+}
+
+pub struct Comparison {
+    pub name: str
+    pub baseline_ps: u64
+    pub change_ps: u64
+    pub outcome: Outcome
+}
+
+/// How much longer the change takes, in thousandths of the baseline. Negative means faster.
+pub fn Comparison.difference_permille(c: Comparison) -> i64 {
+    if c.baseline_ps == 0 { return 0 }
+    let ratio = c.change_ps.to_f64() / c.baseline_ps.to_f64()
+    ((ratio - 1.0) * 1000.0).round().to_i64()
+}
+
+/// Compares the runs of one benchmark. The standard library judges how certain the difference is; a
+/// slowdown it cannot confirm still counts as unclear if the medians differ by more than the tolerance.
+pub fn compare(
+    name: str, baseline_ps: [u64], change_ps: [u64], tolerance_permille: u32
+) -> Comparison {
+    let config = std.perf.stats.VerdictConfig.default().with_min_effect(tolerance_permille)
+    let result = Comparison {
+        name: name.clone()
+        baseline_ps: median(baseline_ps)
+        change_ps: median(change_ps)
+        outcome: .Same
+    }
+    result.outcome = match std.perf.stats.analyze_ns(change_ps, baseline_ps, config) {
+        .Faster { .. } => .Faster
+        .Slower { .. } => .Slower
+        .Inconclusive { .. } => {
+            if result.difference_permille() > tolerance_permille.to_i64() { .Unclear } else { .Same }
+        }
+    }
+    result
+}
+
+priv fn median(times_ps: [u64]) -> u64 {
+    match std.perf.stats.summarize_spread_ns(times_ps) {
+        .Some(spread) => spread.median.round().to_u64()
+        .None => 0
+    }
+}
+
+/// Compares all benchmarks in the order of the baseline, followed by those only the change has.
+pub fn compare_all(
+    baseline: Vec<Series>, change: Vec<Series>, tolerance_permille: u32
+) -> Vec<Comparison> {
+    let all: Vec<Comparison> = []
+    for old in baseline {
+        if change.find_index({ s => s.name == old.name }) is .Some(i) {
+            all.push(compare(old.name, old.times_ps.view_of(), change[i].times_ps.view_of(),
+                tolerance_permille))
+        } else {
+            all.push(Comparison {
+                name: old.name.clone(), baseline_ps: median(old.times_ps.view_of()), change_ps: 0,
+                outcome: .Removed
+            })
+        }
+    }
+    for new in change {
+        if baseline.find_index({ s => s.name == new.name }) is .None {
+            all.push(Comparison {
+                name: new.name.clone(), baseline_ps: 0, change_ps: median(new.times_ps.view_of()),
+                outcome: .New
+            })
+        }
+    }
+    all
+}
+
+/// The output of `blood --json bench` did not have the expected form.
+@derive(Show)
+pub struct UnreadableRun { pub reason: str }
+
+/// Adds the median of every benchmark in one run of `blood --json bench` to its series.
+pub fn add_run(mut series: Vec<Series>, output: str) fails { UnreadableRun } {
+    let root = try { std.json.Value.parse(output)? } catch {
+        std.json.Bad { .. } => fail UnreadableRun { reason: "not JSON" }
+    }
+    let .Some(list) = root.get_view("benchmarks") else {
+        fail UnreadableRun { reason: "no list of benchmarks" }
+    }
+    for i in 0..list.len() {
+        let .Some(entry) = list.at_view(i) else { break }
+        let name = text_field(entry, "name")?
+        let time_ps = median_ps(entry)?
+        if series.find_index({ s => s.name == name }) is .Some(at) {
+            series[at].times_ps.push(time_ps)
+        } else {
+            series.push(Series { name, times_ps: [time_ps] })
+        }
+    }
+}
+
+priv fn text_field(entry: std.json.Value, key: str) -> str fails { UnreadableRun } {
+    if entry.get_view(key) is .Some(value) {
+        if value.as_str() is .Some(text) { return text }
+    }
+    fail UnreadableRun { reason: "a benchmark without `$key`" }
+}
+
+priv fn median_ps(entry: std.json.Value) -> u64 fails { UnreadableRun } {
+    if entry.get_view("stats") is .Some(stats) {
+        if stats.get_view("median_ns_per_iter") is .Some(value) {
+            if value.as_f64() is .Some(ns) { return (ns * 1000.0).round().to_u64() }
+        }
+    }
+    fail UnreadableRun { reason: "a benchmark without `median_ns_per_iter`" }
+}
+
+/// One line of the report: name, both medians, difference and outcome.
+pub fn report_line(c: Comparison) -> str {
+    let line = "  "
+    pad_to(mut line, c.name, 40)
+    match c.outcome {
+        .New => line.push("new, ${nanoseconds(c.change_ps)}")
+        .Removed => line.push("removed, was ${nanoseconds(c.baseline_ps)}")
+        .Same | .Faster | .Slower | .Unclear => {
+            line.push("${nanoseconds(c.baseline_ps)} -> ${nanoseconds(c.change_ps)}  ")
+            line.push("${percent(c.difference_permille())}  ${label(c.outcome)}")
+        }
+    }
+    line
+}
+
+priv fn label(o: Outcome) -> str {
+    match o {
+        .Same => "same"
+        .Faster => "faster"
+        .Slower => "SLOWER"
+        .Unclear => "UNCLEAR, run again on a quiet machine"
+        .New => "new"
+        .Removed => "removed"
+    }
+}
+
+priv fn pad_to(mut line: str, text: str, width: u64) {
+    line.push(text)
+    for _ in text.len()..std.num.max(width, text.len() + 1) { line.push(" ") }
+}
+
+priv fn nanoseconds(ps: u64) -> str {
+    "${ps / 1000}.${ps % 1000 / 100} ns"
+}
+
+/// Thousandths as a percentage with a sign, such as `+12.5%`.
+pub fn percent(permille: i64) -> str {
+    let sign = if permille < 0 { "-" } else { "+" }
+    let size = permille.abs()
+    "$sign${size / 10}.${size % 10}%"
+}

@@ -1,0 +1,148 @@
+// The one local check script (S000). It runs from `tools/`:
+//   blood run larp.tools.main -- check     everything a change has to pass
+//   blood run larp.tools.main -- bench     only the benchmark comparison, optionally with another
+//                                          baseline than `main`, such as `-- bench HEAD`
+namespace larp.tools
+
+/// Slowdowns up to this many thousandths count as noise. How it was measured: docs/benchmarks.md.
+priv const TOLERANCE_PERMILLE: u32 = 100
+
+/// Runs per side.
+priv const ROUNDS: u64 = 10
+
+/// The baseline is checked out inside the repository but ignored by Git.
+priv const BASELINE_DIR: str = ".bench/baseline"
+
+priv const USAGE: str = "usage: blood run larp.tools.main -- check | bench [BASELINE]"
+
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, UnreadableRun }
+{
+    let args = std.os.args()
+    let root = repository_root()?
+    if args.len() == 1 && args[0] == "check" { return check(root)? }
+    if (args.len() == 1 || args.len() == 2) && args[0] == "bench" {
+        return bench(root, if args.len() == 2 { args[1].clone() } else { "main" })?
+    }
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}
+
+/// Runs every check even after a failure, so that one run shows all problems.
+priv fn check(root: str) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, UnreadableRun }
+{
+    let tools = "$root/tools"
+    let failed: Vec<str> = []
+    for dir in [root.clone(), tools] {
+        for step in ["check", "lint", "test"] {
+            if !passes(dir, "blood", [step.clone()])? { failed.push("blood $step in $dir") }
+        }
+    }
+    if !passes(root, "blood", ["build", "larp.app.main", "-o", "larp"])? { failed.push("build") }
+    // Times of a program that does not work would only distract.
+    if failed.len() == 0 && bench(root, "main")? != 0 { failed.push("benchmark comparison") }
+    if failed.len() == 0 {
+        std.sys.Stdio.write_out("\nAll checks passed.\n")?
+        return 0
+    }
+    std.sys.Stdio.write_out("\nFailed: ${std.text.join(failed, ", ")}\n")?
+    1
+}
+
+/// Measures the baseline and the working tree in turns, so that a machine that slows down over time
+/// affects both the same way.
+priv fn bench(root: str, reference: str) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, UnreadableRun }
+{
+    let baseline_dir = "$root/$BASELINE_DIR"
+    if !check_out_baseline(root, baseline_dir, reference)? {
+        std.sys.Stdio.eprintln("Cannot check out the baseline `$reference`.")
+        return 1
+    }
+    if !std.sys.Fs.exists("$baseline_dir/workspace.blood")? {
+        std.sys.Stdio.write_out(
+            "\nNothing compared: `$reference` has no code yet, so there is no baseline.\n")?
+        return 0
+    }
+    let baseline: Vec<Series> = []
+    let change: Vec<Series> = []
+    for round in 0..ROUNDS {
+        // The side that goes first alternates too, because the first run may be the slower one.
+        let (first, second) = std.perf.stats.abba_order(round)
+        for side in [first, second] {
+            if side == 0 {
+                add_run(mut baseline, run_benchmarks(baseline_dir)?)?
+            } else {
+                add_run(mut change, run_benchmarks(root)?)?
+            }
+        }
+    }
+    std.sys.Stdio.write_out("\nBenchmarks, `$reference` -> working tree, $ROUNDS runs each, tolerance ")?
+    std.sys.Stdio.write_out("${percent(TOLERANCE_PERMILLE.to_i64())}\n")?
+    let failed = false
+    for result in compare_all(baseline, change, TOLERANCE_PERMILLE) {
+        std.sys.Stdio.write_out("${report_line(result)}\n")?
+        failed = failed || result.outcome.fails_the_check()
+    }
+    if failed { 1 } else { 0 }
+}
+
+priv fn check_out_baseline(root: str, dir: str, reference: str) -> bool
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError }
+{
+    // Resolved in the working tree first: `HEAD` would mean something else inside the baseline.
+    let commit = captured(root, "git", ["rev-parse", "--verify", "$reference^{commit}"])?
+    if commit.status != .Code(0) { return false }
+    let id = commit.stdout.trim()
+    if std.sys.Fs.exists("$dir/.git")? {
+        return passes(dir, "git", ["checkout", "--quiet", "--detach", id])?
+    }
+    // `--force` because Git remembers a baseline folder that was deleted by hand.
+    passes(root, "git", ["worktree", "add", "--quiet", "--force", "--detach", dir.clone(), id])?
+}
+
+priv fn run_benchmarks(dir: str) -> str
+    needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, UnreadableRun }
+{
+    let output = captured(dir, "blood", ["--json", "bench"])?
+    if output.status != .Code(0) {
+        std.sys.Stdio.eprintln("${output.stdout}\n${output.stderr}")
+        fail UnreadableRun { reason: "`blood bench` failed in $dir" }
+    }
+    output.stdout.clone()
+}
+
+priv fn repository_root() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    captured(".", "git", ["rev-parse", "--show-toplevel"])?.stdout.trim()
+}
+
+priv fn command_in(dir: str, program: str, args: [str]) -> std.sys.Command {
+    let command = std.sys.command(program)
+    std.sys.in_dir(mut command, dir)
+    for a in args { std.sys.arg(mut command, a) }
+    command
+}
+
+/// Runs a program with its output on the terminal.
+priv fn passes(dir: str, program: str, args: [str]) -> bool
+    needs { std.sys.Process }
+    fails { std.sys.IoError }
+{
+    let command = command_in(dir, program, args)
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    std.sys.Process.run_status(command)?.status == .Code(0)
+}
+
+priv fn captured(dir: str, program: str, args: [str]) -> std.sys.Output
+    needs { std.sys.Process }
+    fails { std.sys.IoError }
+{
+    std.sys.Process.run_status(command_in(dir, program, args))?
+}

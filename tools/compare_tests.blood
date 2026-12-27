@@ -1,0 +1,93 @@
+namespace larp.tools
+
+const STEADY: [u64; 8] = [1000, 1002, 998, 1001, 999, 1000, 1003, 997]
+
+/// The steady series, slowed down by a number of thousandths.
+priv fn slowed(permille: u64) -> Vec<u64> {
+    [t * (1000 + permille) / 1000 for t in STEADY]
+}
+
+priv fn steady(name: str) -> Series {
+    Series { name: name.clone(), times_ps: slowed(0) }
+}
+
+priv fn outcome_of(baseline: [u64], change: [u64]) -> Outcome {
+    compare("b", baseline, change, 100).outcome
+}
+
+test "S000 equal times are no regression" {
+    assert outcome_of(STEADY, STEADY) == .Same
+}
+
+test "S000 a slowdown is refused only above the tolerance" {
+    assert outcome_of(STEADY, slowed(50).view_of()) == .Same
+    assert outcome_of(STEADY, slowed(150).view_of()) == .Slower
+}
+
+test "S000 a speed-up is reported and passes" {
+    let c = compare("b", slowed(500).view_of(), STEADY, 100)
+    assert c.outcome == .Faster
+    assert !c.outcome.fails_the_check()
+}
+
+test "S000 the difference is relative to the baseline" {
+    let c = compare("b", STEADY, slowed(500).view_of(), 100)
+    assert c.baseline_ps == 1000
+    assert c.change_ps == 1500
+    assert c.difference_permille() == 500
+    assert compare("b", slowed(500).view_of(), STEADY, 100).difference_permille() == -333
+}
+
+test "S000 a slow but scattered result is unclear and does not pass" {
+    let scattered: Vec<u64> = [1000, 1900, 1100, 1500, 1050, 1700, 1010, 1300]
+    let outcome = outcome_of(STEADY, scattered.view_of())
+    assert outcome == .Unclear
+    assert outcome.fails_the_check()
+}
+
+test "S000 one outlier does not make a regression" {
+    let one_spike: Vec<u64> = [1000, 1002, 998, 5000, 999, 1000, 1003, 997]
+    assert !outcome_of(STEADY, one_spike.view_of()).fails_the_check()
+}
+
+test "S000 too few samples never prove anything" {
+    let few: Vec<u64> = [1000, 1000]
+    let slow: Vec<u64> = [2000, 2000]
+    assert outcome_of(few.view_of(), slow.view_of()) == .Unclear
+}
+
+test "S000 benchmarks on one side only are named and pass" {
+    let baseline: Vec<Series> = [steady("old"), steady("kept")]
+    let change: Vec<Series> = [steady("kept"), steady("new")]
+    let all = compare_all(baseline, change, 100)
+    assert all.len() == 3
+    assert all[0].name == "old" && all[0].outcome == .Removed
+    assert all[1].name == "kept" && all[1].outcome == .Same
+    assert all[2].name == "new" && all[2].outcome == .New
+    assert !all[0].outcome.fails_the_check() && !all[2].outcome.fails_the_check()
+}
+
+test "S000 the output of blood bench is read" {
+    let series: Vec<Series> = []
+    let first = r#"{"ok":true,"benchmarks":[{"name":"a","stats":{"median_ns_per_iter":1.5}},{"name":"b","stats":{"median_ns_per_iter":2000}}]}"#
+    let second = r#"{"ok":true,"benchmarks":[{"name":"b","stats":{"median_ns_per_iter":2001.25}},{"name":"a","stats":{"median_ns_per_iter":0.25}}]}"#
+    add_run(mut series, first)?
+    add_run(mut series, second)?
+    assert series.len() == 2
+    assert series[0].name == "a" && series[0].times_ps == [1500, 250]
+    assert series[1].name == "b" && series[1].times_ps == [2000000, 2001250]
+}
+
+test "S000 unreadable benchmark output is an error" {
+    for bad in ["", "{}", "not json", r#"{"benchmarks":[{"name":"a"}]}"#] {
+        let series: Vec<Series> = []
+        assert (try add_run(mut series, bad)) is .Err(_)
+    }
+}
+
+test "S000 the report names each benchmark with its difference" {
+    let line = report_line(compare("larp.core.bench_x", STEADY, slowed(500).view_of(), 100))
+    assert line.contains("larp.core.bench_x")
+    assert line.contains("+50.0%")
+    assert line.contains("SLOWER")
+}
