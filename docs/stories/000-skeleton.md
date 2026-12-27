@@ -1,6 +1,6 @@
 # S000: Project skeleton, tests and benchmarks
 
-- **Status:** In review · **Order:** 1 · **Depends on:** –
+- **Status:** Done · **Order:** 1 · **Depends on:** –
 
 ## Story
 

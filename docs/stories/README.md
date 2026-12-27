@@ -8,7 +8,7 @@ daily work.
 
 | Order | ID | Story | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| 1 | [S000](000-skeleton.md) | Project skeleton, tests and benchmarks | – | M | In review |
+| 1 | [S000](000-skeleton.md) | Project skeleton, tests and benchmarks | – | M | Done |
 | 2 | [S001](001-output-to-screen.md) | Program output becomes a correct screen | S000 | L | Confirmed |
 | 3 | [S002](002-run-a-shell.md) | A shell runs on our own pseudo-terminal | S000 | M | Proposed |
 | 4 | [S003](003-window.md) | A window shows the shell's screen | S001, S002 | L | Proposed |
