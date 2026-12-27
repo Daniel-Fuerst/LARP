@@ -1,0 +1,11 @@
+Package {
+    name: "larp.app"
+    entry: "larp.app.main"
+    caps: [.Stdio]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "larp.core", caps: [] }
+        Dep { name: "larp.render", caps: [] }
+        Dep { name: "larp.platform", caps: [.Stdio] }
+    ]
+}

@@ -1,0 +1,6 @@
+namespace larp.platform
+
+/// Writes one line to standard output.
+pub fn print_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$text\n")?
+}

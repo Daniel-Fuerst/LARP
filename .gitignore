@@ -1,0 +1,6 @@
+# Blood's local store and the baseline checkout of the benchmark comparison
+.blood/
+/.bench/
+
+# Built program
+/larp

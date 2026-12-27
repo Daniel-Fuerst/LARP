@@ -1,0 +1,23 @@
+namespace larp.core
+
+/// Fixed work that no story changes. A difference here comes from the machine, not from the code,
+/// so the benchmark comparison uses it to show how trustworthy a run was (S000).
+pub fn bench_s000_reference(mut b: std.perf.Bencher) -> u64 {
+    let state: u64 = 88172645463325252
+    while b.step() {
+        state = scramble(state, 1024)
+    }
+    state
+}
+
+/// Xorshift: every step needs the previous one, so the compiler can neither skip nor reorder it.
+@inline(never)
+priv fn scramble(seed: u64, rounds: u64) -> u64 {
+    let x = seed
+    for _ in 0..rounds {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+    }
+    x
+}

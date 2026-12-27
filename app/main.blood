@@ -1,0 +1,6 @@
+namespace larp.app
+
+/// Reports the version. The window and the shell arrive with S002 and S003.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    larp.platform.print_line("LARP ${larp.core.VERSION}")?
+}

@@ -1,0 +1,4 @@
+namespace larp.core
+
+/// The version LARP reports about itself.
+pub const VERSION: str = "0.0.0"

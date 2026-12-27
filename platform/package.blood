@@ -1,0 +1,5 @@
+Package {
+    name: "larp.platform"
+    caps: [.Stdio]
+    deps: [Dep { name: "larp.core", caps: [] }]
+}

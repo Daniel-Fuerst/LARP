@@ -1,0 +1,5 @@
+Package {
+    name: "larp.render"
+    caps: []
+    deps: [Dep { name: "larp.core", caps: [] }]
+}
