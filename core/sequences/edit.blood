@@ -1,0 +1,82 @@
+// Erasing, inserting, deleting and repeating.
+namespace larp.core
+
+/// Erases part of the cursor's row and marks it.
+priv fn erase_cells(mut t: Terminal, from: u64, to: u64) {
+    let blank = blank_cell(mut t)
+    t.cursor.wraps_next = false
+    clear_cells(mut t.grid, t.cursor.row, from, to, blank)
+    t.changed[t.cursor.row] = true
+}
+
+priv fn erase_rows(mut t: Terminal, from: u64, to: u64) {
+    let blank = blank_cell(mut t)
+    clear_rows(mut t.grid, from, to, blank)
+    mark_changed(mut t, from, to)
+}
+
+priv fn erase_in_line(mut t: Terminal, which: u64) {
+    match which {
+        0 => erase_cells(mut t, t.cursor.column, t.columns)
+        1 => erase_cells(mut t, 0, t.cursor.column + 1)
+        2 => erase_cells(mut t, 0, t.columns)
+        _ => {}
+    }
+}
+
+/// Part 3, the scrollback, comes with S007.
+priv fn erase_in_display(mut t: Terminal, which: u64) {
+    if which > 2 { return }
+    erase_in_line(mut t, which)
+    if which != 1 { erase_rows(mut t, t.cursor.row + 1, t.rows) }
+    if which != 0 { erase_rows(mut t, 0, t.cursor.row) }
+}
+
+priv fn erase_characters(mut t: Terminal, n: u64) {
+    erase_cells(mut t, t.cursor.column, std.num.min(t.cursor.column + n, t.columns))
+}
+
+priv fn insert_characters(mut t: Terminal, n: u64) {
+    let blank = blank_cell(mut t)
+    t.cursor.wraps_next = false
+    insert_cells(mut t.grid, t.cursor.row, t.cursor.column, n, blank)
+    t.changed[t.cursor.row] = true
+}
+
+priv fn delete_characters(mut t: Terminal, n: u64) {
+    let blank = blank_cell(mut t)
+    t.cursor.wraps_next = false
+    delete_cells(mut t.grid, t.cursor.row, t.cursor.column, n, blank)
+    t.changed[t.cursor.row] = true
+}
+
+/// Outside the scroll region, inserting and deleting lines does nothing.
+priv fn is_in_scroll_region(t: Terminal) -> bool {
+    t.cursor.row >= t.top && t.cursor.row < t.bottom
+}
+
+priv fn insert_lines(mut t: Terminal, n: u64) {
+    if !is_in_scroll_region(t) { return }
+    scroll_region_down(mut t, t.cursor.row, n)
+    move_cursor(mut t, t.cursor.row, 0)
+}
+
+priv fn delete_lines(mut t: Terminal, n: u64) {
+    if !is_in_scroll_region(t) { return }
+    scroll_region_up(mut t, t.cursor.row, n)
+    move_cursor(mut t, t.cursor.row, 0)
+}
+
+/// At most one screen full: more would not look different but could keep LARP busy.
+priv fn repeat_character(mut t: Terminal, n: u64) {
+    if t.last_character == 0 { return }
+    for _ in 0..std.num.min(n, t.columns * t.rows) { print_character(mut t, t.last_character) }
+}
+
+priv fn show_alignment_pattern(mut t: Terminal) {
+    t.top = 0
+    t.bottom = t.rows
+    move_cursor(mut t, 0, 0)
+    clear_rows(mut t.grid, 0, t.rows, new_cell('E', 0))
+    mark_changed(mut t, 0, t.rows)
+}

@@ -1,0 +1,138 @@
+// Colours and text attributes (SGR).
+namespace larp.core
+
+priv fn select_style(mut t: Terminal) {
+    let pen = t.pen
+    if t.parser.count == 0 { pen = Style.plain() }
+    let i: u64 = 0
+    while i < t.parser.count {
+        let code = parameter_or(t.parser, i, 0)
+        // Values joined by colons belong to one code: `4:3` is a curly underline.
+        let end = i + 1
+        while end < t.parser.count && is_sub_parameter(t.parser, end) { end = end + 1 }
+        if code == 38 || code == 48 || code == 58 {
+            let next = end
+            let colour = if end > i + 1 {
+                joined_colour(t.parser, i + 1, end)
+            } else {
+                separate_colour(t.parser, mut next)
+            }
+            if colour is .Some(c) { set_colour(mut pen, code, c) }
+            i = next
+            continue
+        }
+        if code == 4 && end > i + 1 {
+            set_underline(mut pen, parameter_or(t.parser, i + 1, 0))
+        } else {
+            apply_code(mut pen, code)
+        }
+        i = end
+    }
+    set_pen(mut t, pen)
+}
+
+priv fn set_colour(mut pen: Style, code: u64, colour: Colour) {
+    if code == 38 {
+        pen.foreground = colour
+    } else if code == 48 {
+        pen.background = colour
+    } else {
+        pen.underline_colour = colour
+    }
+}
+
+priv fn set_underline(mut pen: Style, kind: u64) {
+    match kind {
+        0 => pen.underline = .None
+        1 => pen.underline = .Single
+        2 => pen.underline = .Double
+        3 => pen.underline = .Curly
+        4 => pen.underline = .Dotted
+        5 => pen.underline = .Dashed
+        _ => {}
+    }
+}
+
+/// `5:N`, `2:R:G:B` or `2:SPACE:R:G:B`. The colour space is ignored, as in xterm.
+priv fn joined_colour(p: Parser, from: u64, to: u64) -> Option<Colour> {
+    let kind = parameter_or(p, from, 0)
+    let count = to - from
+    if kind == 5 && count >= 2 { return palette_colour(p, from + 1) }
+    if kind == 2 && count == 4 { return rgb_colour(p, from + 1) }
+    if kind == 2 && count > 4 { return rgb_colour(p, from + 2) }
+    .None
+}
+
+/// `5;N` or `2;R;G;B` from `at` on, which moves behind the colour. If its form is unknown, nothing
+/// after it can be understood either.
+priv fn separate_colour(p: Parser, mut at: u64) -> Option<Colour> {
+    let kind = parameter_or(p, at, 0)
+    let first = at + 1
+    let length: u64 = if kind == 5 { 1 } else { 3 }
+    if (kind != 5 && kind != 2) || first + length > p.count {
+        at = p.count
+        return .None
+    }
+    at = first + length
+    if kind == 5 { palette_colour(p, first) } else { rgb_colour(p, first) }
+}
+
+priv fn palette_colour(p: Parser, at: u64) -> Option<Colour> {
+    let number = p.parameters[at]
+    if number > 255 { .None } else { .Some(.Palette(number.to_u8())) }
+}
+
+priv fn rgb_colour(p: Parser, at: u64) -> Option<Colour> {
+    let red = p.parameters[at]
+    let green = p.parameters[at + 1]
+    let blue = p.parameters[at + 2]
+    if red > 255 || green > 255 || blue > 255 { return .None }
+    .Some(.Rgb { red: red.to_u8(), green: green.to_u8(), blue: blue.to_u8() })
+}
+
+priv fn palette(number: u64) -> Colour { .Palette(number.to_u8()) }
+
+priv fn apply_code(mut pen: Style, code: u64) {
+    if code >= 30 && code <= 37 {
+        pen.foreground = palette(code - 30)
+        return
+    }
+    if code >= 40 && code <= 47 {
+        pen.background = palette(code - 40)
+        return
+    }
+    if code >= 90 && code <= 97 {
+        pen.foreground = palette(code - 90 + 8)
+        return
+    }
+    if code >= 100 && code <= 107 {
+        pen.background = palette(code - 100 + 8)
+        return
+    }
+    match code {
+        0 => pen = Style.plain()
+        1 => pen.bold = true
+        2 => pen.dim = true
+        3 => pen.italic = true
+        4 => pen.underline = .Single
+        5 | 6 => pen.blink = true
+        7 => pen.inverse = true
+        8 => pen.hidden = true
+        9 => pen.struck = true
+        21 => pen.underline = .Double
+        22 => {
+            pen.bold = false
+            pen.dim = false
+        }
+        23 => pen.italic = false
+        24 => pen.underline = .None
+        25 => pen.blink = false
+        27 => pen.inverse = false
+        28 => pen.hidden = false
+        29 => pen.struck = false
+        39 => pen.foreground = .Default
+        49 => pen.background = .Default
+        59 => pen.underline_colour = .Default
+        _ => {}
+    }
+}

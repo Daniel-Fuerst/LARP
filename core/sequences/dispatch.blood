@@ -1,0 +1,92 @@
+// Finds the handler for a recognised sequence. A new sequence needs one line here and a function of its
+// own in one of the files next to this one. Unknown sequences do nothing. `docs/sequences.md` lists all.
+namespace larp.core
+
+priv fn run_control(mut t: Terminal, b: u8) {
+    match b {
+        0x08 => backspace(mut t)
+        0x09 => tab_forward(mut t, 1)
+        0x0a | 0x0b | 0x0c => line_feed(mut t)
+        0x0d => move_cursor(mut t, t.cursor.row, 0)
+        0x0e => t.charsets.uses_g1 = true
+        0x0f => t.charsets.uses_g1 = false
+        _ => {}
+    }
+}
+
+priv fn run_escape(mut t: Terminal) {
+    let final = t.parser.final
+    match t.parser.intermediate {
+        0 => match final {
+            '7' => save_cursor(mut t)
+            '8' => restore_cursor(mut t)
+            'D' => index(mut t)
+            'E' => next_line(mut t)
+            'H' => t.tab_stops[t.cursor.column] = true
+            'M' => reverse_index(mut t)
+            'c' => reset(mut t)
+            _ => {}
+        }
+        '(' => t.charsets.g0_draws_lines = selects_line_drawing(final, t.charsets.g0_draws_lines)
+        ')' => t.charsets.g1_draws_lines = selects_line_drawing(final, t.charsets.g1_draws_lines)
+        '#' => if final == '8' { show_alignment_pattern(mut t) }
+        _ => {}
+    }
+}
+
+priv fn run_csi(mut t: Terminal) {
+    let p = t.parser.final
+    match (t.parser.marker, t.parser.intermediate) {
+        (0, 0) => run_plain_csi(mut t, p)
+        ('?', 0) => match p {
+            'h' => set_private_modes(mut t, true)
+            'l' => set_private_modes(mut t, false)
+            _ => {}
+        }
+        (0, '!') => if p == 'p' { soft_reset(mut t) }
+        _ => {}
+    }
+}
+
+priv fn run_plain_csi(mut t: Terminal, final: u8) {
+    let n = count_parameter(t)
+    match final {
+        '@' => insert_characters(mut t, n)
+        'A' => cursor_up(mut t, n)
+        'B' => cursor_down(mut t, n)
+        'C' | 'a' => move_cursor(mut t, t.cursor.row, t.cursor.column + n)
+        'D' => move_cursor(mut t, t.cursor.row, t.cursor.column - std.num.min(n, t.cursor.column))
+        'E' => {
+            cursor_down(mut t, n)
+            t.cursor.column = 0
+        }
+        'F' => {
+            cursor_up(mut t, n)
+            t.cursor.column = 0
+        }
+        'G' | '`' => move_cursor(mut t, t.cursor.row, n - 1)
+        'H' | 'f' => cursor_position(mut t, n - 1, parameter_or(t.parser, 1, 1) - 1)
+        'I' => tab_forward(mut t, n)
+        'J' => erase_in_display(mut t, parameter_or(t.parser, 0, 0))
+        'K' => erase_in_line(mut t, parameter_or(t.parser, 0, 0))
+        'L' => insert_lines(mut t, n)
+        'M' => delete_lines(mut t, n)
+        'P' => delete_characters(mut t, n)
+        'S' => scroll_region_up(mut t, t.top, n)
+        // With more parameters this is an old kind of mouse tracking.
+        'T' => if t.parser.count <= 1 { scroll_region_down(mut t, t.top, n) }
+        'X' => erase_characters(mut t, n)
+        'Z' => tab_backward(mut t, n)
+        'b' => repeat_character(mut t, n)
+        'd' => cursor_position(mut t, n - 1, t.cursor.column)
+        'e' => move_cursor(mut t, t.cursor.row + n, t.cursor.column)
+        'g' => clear_tab_stops(mut t, parameter_or(t.parser, 0, 0))
+        'h' => set_modes(mut t, true)
+        'l' => set_modes(mut t, false)
+        'm' => select_style(mut t)
+        'r' => set_scroll_region(mut t)
+        's' => if t.parser.count == 0 { save_cursor(mut t) }
+        'u' => restore_cursor(mut t)
+        _ => {}
+    }
+}

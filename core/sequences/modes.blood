@@ -1,0 +1,80 @@
+// Modes, the alternate screen and resets.
+namespace larp.core
+
+priv fn set_modes(mut t: Terminal, on: bool) {
+    for i in 0..t.parser.count {
+        match parameter_or(t.parser, i, 0) {
+            4 => t.inserts = on
+            20 => t.feeds_new_line = on
+            _ => {}
+        }
+    }
+}
+
+priv fn set_private_modes(mut t: Terminal, on: bool) {
+    for i in 0..t.parser.count {
+        match parameter_or(t.parser, i, 0) {
+            6 => {
+                t.origin = on
+                cursor_position(mut t, 0, 0)
+            }
+            7 => t.wraps = on
+            25 => t.shows_cursor = on
+            47 => show_screen(mut t, on)
+            1047 => {
+                if !on && t.is_alternate { erase_rows(mut t, 0, t.rows) }
+                show_screen(mut t, on)
+            }
+            1048 => if on { save_cursor(mut t) } else { restore_cursor(mut t) }
+            1049 => switch_with_cursor(mut t, on)
+            _ => {}
+        }
+    }
+}
+
+/// Shows the alternate or the main screen. The cursor stays where it is, but each screen has its own
+/// saved cursor.
+priv fn show_screen(mut t: Terminal, alternate: bool) {
+    if t.is_alternate == alternate { return }
+    t.is_alternate = alternate
+    std.mem.swap(mut t.grid, mut t.hidden_grid)
+    std.mem.swap(mut t.saved, mut t.hidden_saved)
+    mark_changed(mut t, 0, t.rows)
+}
+
+/// What programs use today: remember the cursor, start with an empty screen, and undo both at the end.
+priv fn switch_with_cursor(mut t: Terminal, on: bool) {
+    if on {
+        save_cursor(mut t)
+        show_screen(mut t, true)
+        erase_rows(mut t, 0, t.rows)
+    } else {
+        show_screen(mut t, false)
+        restore_cursor(mut t)
+    }
+}
+
+/// Everything except the text goes back to its start value.
+priv fn soft_reset(mut t: Terminal) {
+    t.top = 0
+    t.bottom = t.rows
+    t.origin = false
+    t.wraps = true
+    t.inserts = false
+    t.shows_cursor = true
+    t.saved = saved_home()
+    t.charsets = t.saved.charsets
+    set_pen(mut t, Style.plain())
+}
+
+priv fn reset(mut t: Terminal) {
+    show_screen(mut t, false)
+    soft_reset(mut t)
+    t.hidden_saved = saved_home()
+    t.feeds_new_line = false
+    t.last_character = 0
+    set_default_tab_stops(mut t)
+    move_cursor(mut t, 0, 0)
+    clear_rows(mut t.hidden_grid, 0, t.rows, BLANK)
+    erase_rows(mut t, 0, t.rows)
+}

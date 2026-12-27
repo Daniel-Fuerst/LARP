@@ -1,0 +1,127 @@
+// The cells of one screen and the operations on them. A grid knows neither the cursor nor sequences.
+// Ranges of columns and rows include their start and exclude their end.
+namespace larp.core
+
+priv struct Grid {
+    columns: u64
+    rows: u64
+    cells: Vec<Cell>
+    /// Where each row starts in `cells`. Scrolling moves these numbers and leaves the cells alone.
+    starts: Vec<u64>
+    /// The row was full and the text went on in the next one, so both are one line.
+    wrapped: Vec<bool>
+}
+
+priv fn new_grid(columns: u64, rows: u64) -> Grid {
+    Grid {
+        columns, rows, cells: Vec.filled<Cell>(columns * rows, BLANK)
+        starts: [row * columns for row in 0..rows], wrapped: Vec.filled<bool>(rows, false)
+    }
+}
+
+/// Sets every item from `from` up to but not including `to`.
+priv fn fill_range<T: std.Copy>(mut v: Vec<T>, from: u64, to: u64, value: T) {
+    let part = v.items.slice_mut(from, to)
+    for item in mut part { item = value }
+}
+
+@inline
+priv fn cell_at(g: Grid, row: u64, column: u64) -> Cell { g.cells[g.starts[row] + column] }
+
+@inline
+priv fn set_cell(mut g: Grid, row: u64, column: u64, cell: Cell) {
+    let at = g.starts[row] + column
+    g.cells[at] = cell
+}
+
+/// Removes a wide character that has one half on each side of `column`, so that changing one side never
+/// leaves half a character on the other.
+@inline
+priv fn split_at(mut g: Grid, row: u64, column: u64, blank: Cell) {
+    if column == 0 || column >= g.columns { return }
+    if !cell_at(g, row, column).is_tail() { return }
+    set_cell(mut g, row, column - 1, blank)
+    set_cell(mut g, row, column, blank)
+}
+
+priv fn clear_cells(mut g: Grid, row: u64, from: u64, to: u64, blank: Cell) {
+    split_at(mut g, row, from, blank)
+    split_at(mut g, row, to, blank)
+    let start = g.starts[row]
+    fill_range(mut g.cells, start + from, start + to, blank)
+    if to == g.columns { g.wrapped[row] = false }
+}
+
+priv fn clear_rows(mut g: Grid, from: u64, to: u64, blank: Cell) {
+    for row in from..to { clear_cells(mut g, row, 0, g.columns, blank) }
+}
+
+/// Moves the cells from `column` on to the right. What leaves the row is lost.
+priv fn insert_cells(mut g: Grid, row: u64, column: u64, count: u64, blank: Cell) {
+    let n = std.num.min(count, g.columns - column)
+    split_at(mut g, row, column, blank)
+    split_at(mut g, row, g.columns - n, blank)
+    let start = g.starts[row]
+    let i = g.columns
+    while i > column + n {
+        i = i - 1
+        g.cells[start + i] = g.cells[start + i - n]
+    }
+    fill_range(mut g.cells, start + column, start + column + n, blank)
+    g.wrapped[row] = false
+}
+
+/// Removes cells and moves the rest of the row to the left.
+priv fn delete_cells(mut g: Grid, row: u64, column: u64, count: u64, blank: Cell) {
+    let n = std.num.min(count, g.columns - column)
+    split_at(mut g, row, column, blank)
+    split_at(mut g, row, column + n, blank)
+    let start = g.starts[row]
+    for i in column..g.columns - n { g.cells[start + i] = g.cells[start + i + n] }
+    fill_range(mut g.cells, start + g.columns - n, start + g.columns, blank)
+    g.wrapped[row] = false
+}
+
+/// Moves the rows of a range up. The ones that leave it at the top come back empty at the bottom.
+priv fn scroll_up(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
+    let n = std.num.min(count, to - from)
+    rotate_rows(mut g, from, to, n)
+    clear_rows(mut g, to - n, to, blank)
+}
+
+priv fn scroll_down(mut g: Grid, from: u64, to: u64, count: u64, blank: Cell) {
+    let n = std.num.min(count, to - from)
+    rotate_rows(mut g, from, to, to - from - n)
+    clear_rows(mut g, from, from + n, blank)
+}
+
+/// Moves every row up by `n` and the first `n` to the end, by turning round both parts and then all.
+priv fn rotate_rows(mut g: Grid, from: u64, to: u64, n: u64) {
+    if n == 0 || n == to - from { return }
+    if n == 1 {
+        // The usual case: one line feed.
+        let start = g.starts[from]
+        let wrapped = g.wrapped[from]
+        for row in from + 1..to {
+            g.starts[row - 1] = g.starts[row]
+            g.wrapped[row - 1] = g.wrapped[row]
+        }
+        g.starts[to - 1] = start
+        g.wrapped[to - 1] = wrapped
+        return
+    }
+    reverse_rows(mut g, from, from + n)
+    reverse_rows(mut g, from + n, to)
+    reverse_rows(mut g, from, to)
+}
+
+priv fn reverse_rows(mut g: Grid, from: u64, to: u64) {
+    let a = from
+    let b = to
+    while a + 1 < b {
+        b = b - 1
+        g.starts.swap(a, b)
+        g.wrapped.swap(a, b)
+        a = a + 1
+    }
+}

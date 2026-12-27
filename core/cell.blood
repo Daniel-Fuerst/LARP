@@ -1,0 +1,44 @@
+namespace larp.core
+
+/// One cell of the screen, packed into 8 bytes: character, width and a reference to a style. Cells are
+/// copied and filled in bulk, so they contain no pointers.
+@derive(Copy, Eq)
+pub struct Cell { priv bits: u64 }
+
+// Bits 0 to 20 hold the character, 21 and 22 the width, 32 to 63 the style.
+priv const CHARACTER_BITS: u64 = 0x1fffff
+priv const WIDE: u64 = 1u64 << 21
+priv const TAIL: u64 = 1u64 << 22
+
+/// An empty cell without any style.
+priv const BLANK: Cell = Cell { bits: 0x20 }
+
+@inline
+priv fn new_cell(character: u32, style: u32) -> Cell {
+    Cell { bits: character.to_u64() | (style.to_u64() << 32) }
+}
+
+/// The two cells of a wide character.
+priv fn new_wide_cells(character: u32, style: u32) -> (Cell, Cell) {
+    let cell = new_cell(character, style)
+    (Cell { bits: cell.bits | WIDE }, Cell { bits: cell.bits | TAIL })
+}
+
+priv fn with_style(cell: Cell, style: u32) -> Cell {
+    Cell { bits: (cell.bits & 0xffffffff) | (style.to_u64() << 32) }
+}
+
+/// The character. A space if nothing was printed here.
+pub fn Cell.character(c: Cell) -> u32 { (c.bits & CHARACTER_BITS).to_u32() }
+
+/// The number of the style. It only has a meaning for the terminal the cell belongs to, and only until
+/// the next output.
+pub fn Cell.style_number(c: Cell) -> u32 { (c.bits >> 32).to_u32() }
+
+/// The first cell of a character that takes two.
+@inline
+pub fn Cell.is_wide(c: Cell) -> bool { c.bits & WIDE != 0 }
+
+/// The second cell of a wide character. There is nothing to draw in it.
+@inline
+pub fn Cell.is_tail(c: Cell) -> bool { c.bits & TAIL != 0 }

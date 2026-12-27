@@ -1,0 +1,444 @@
+namespace larp.core
+
+priv fn run(columns: u64, rows: u64, input: [u8]) -> Terminal {
+    let t = Terminal.new(columns, rows)
+    t.feed(input)
+    t
+}
+
+/// The screen as text: rows separated by line breaks, without the blanks at their ends.
+priv fn text_of_screen(t: Terminal) -> str {
+    let out: str = ""
+    for row in 0..t.rows() {
+        if row > 0 { out.push("\n") }
+        let line = std.bytes.Bytes.new()
+        for column in 0..t.columns() {
+            let cell = t.cell(row, column)
+            if cell.is_tail() { continue }
+            push_character(mut line, cell.character())
+        }
+        out.push((line.to_str() ?? "?").trim_end())
+    }
+    out
+}
+
+priv fn push_character(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    if c < 0x800 {
+        out.push_byte((0xc0 | (c >> 6)).to_u8())
+    } else {
+        if c < 0x10000 {
+            out.push_byte((0xe0 | (c >> 12)).to_u8())
+        } else {
+            out.push_byte((0xf0 | (c >> 18)).to_u8())
+            out.push_byte((0x80 | ((c >> 12) & 0x3f)).to_u8())
+        }
+        out.push_byte((0x80 | ((c >> 6) & 0x3f)).to_u8())
+    }
+    out.push_byte((0x80 | (c & 0x3f)).to_u8())
+}
+
+priv fn assert_screen(t: Terminal, expected: str, row: u64, column: u64)
+    needs { std.test.Asserts }
+{
+    std.r#test.assert_eq("screen", text_of_screen(t), expected)
+    std.r#test.assert_eq("cursor", "${t.cursor().row} ${t.cursor().column}", "$row $column")
+}
+
+/// Runs the input on a screen of 5 columns and 4 rows that shows `abcde` to `pqrst`.
+priv fn on_letters(input: str) -> Terminal {
+    let t = run(5, 4, "abcdefghijklmnopqrst\x1b[H")
+    t.feed(input)
+    t
+}
+
+priv fn style_at(t: Terminal, row: u64, column: u64) -> Style { t.style_of(t.cell(row, column)) }
+
+// Plain text
+
+test "S001 text with line breaks" {
+    assert_screen(run(10, 3, "one\r\ntwo"), "one\ntwo\n", 1, 3)
+    // Without a carriage return the column stays.
+    assert_screen(run(10, 3, "one\ntwo"), "one\n   two\n", 1, 6)
+}
+
+test "S001 a long line wraps only when the next character comes" {
+    assert_screen(run(5, 3, "abcde"), "abcde\n\n", 0, 4)
+    assert_screen(run(5, 3, "abcdef"), "abcde\nf\n", 1, 1)
+    assert_screen(run(5, 3, "abcde\r\nf"), "abcde\nf\n", 1, 1)
+    assert_screen(run(5, 3, "abcde\rX"), "Xbcde\n\n", 0, 1)
+    assert_screen(run(5, 3, "abcde\x08X"), "abcXe\n\n", 0, 4)
+}
+
+test "S001 wrapped lines are marked" {
+    let t = run(5, 4, "abcdefg\r\nhi")
+    assert t.is_wrapped(0) && !t.is_wrapped(1) && !t.is_wrapped(2)
+    // A line that exactly fills the row was ended by the program.
+    assert !run(5, 4, "abcde\r\nf").is_wrapped(0)
+    assert !run(5, 4, "abcdefg\x1b[H\x1b[K").is_wrapped(0)
+}
+
+test "S001 the screen scrolls at the bottom" {
+    assert_screen(run(5, 3, "1\r\n2\r\n3\r\n4"), "2\n3\n4", 2, 1)
+    assert_screen(run(3, 2, "abcdefghi"), "def\nghi", 1, 2)
+}
+
+test "S001 80x24 screen" {
+    let input = std.bytes.Bytes.new()
+    for i in 0u64..30 { input.push_str("line $i\r\n") }
+    for _ in 0..81 { input.push_byte('x') }
+    let t = run(80, 24, input.view_of())
+    assert t.cursor().row == 23 && t.cursor().column == 1
+    let lines = text_of_screen(t).split("\n")
+    assert lines[0] == "line 8" && lines[21] == "line 29"
+    assert lines[22].len() == 80 && lines[23] == "x"
+}
+
+test "S001 tabs" {
+    assert_screen(run(20, 1, "a\tb\tc"), "a       b       c", 0, 17)
+    assert_screen(run(20, 1, "\t\t\t\tx"), "                   x", 0, 19)
+    // Own stops: set one at column 3, then remove it, then all.
+    assert_screen(run(20, 1, "   \x1bH\r\tx"), "   x", 0, 4)
+    assert_screen(run(20, 1, "   \x1bH\x1b[g\r\tx"), "        x", 0, 9)
+    assert_screen(run(20, 1, "\x1b[3g\tx"), "                   x", 0, 19)
+    assert_screen(run(20, 1, "\x1b[2Ix\x1b[Zy\x1b[2Zz"), "        z       y", 0, 9)
+}
+
+test "S001 backspace stops at the edge" {
+    assert_screen(run(5, 1, "ab\x08\x08\x08\x08X"), "Xb", 0, 1)
+}
+
+test "S001 wrapping can be switched off" {
+    assert_screen(run(5, 2, "\x1b[?7labcdefg"), "abcdg\n", 0, 4)
+    assert_screen(run(5, 2, "\x1b[?7labcdefg\x1b[?7hhi"), "abcdg\nhi", 1, 2)
+}
+
+test "S001 wide characters take two cells" {
+    let t = run(5, 2, "a一b")
+    assert_screen(t, "a一b\n", 0, 4)
+    assert t.cell(0, 1).is_wide() && t.cell(0, 2).is_tail()
+    // One that does not fit moves to the next row as a whole.
+    assert_screen(run(5, 2, "abcd一"), "abcd\n一", 1, 2)
+    assert run(5, 2, "abcd一").is_wrapped(0)
+}
+
+test "S001 overwriting half of a wide character removes both halves" {
+    assert_screen(run(5, 1, "一二\x1b[1;2Hx"), " x二", 0, 2)
+    assert_screen(run(5, 1, "一二\x1b[1;1Hx"), "x 二", 0, 1)
+    assert_screen(run(5, 1, "一二\x1b[1;2H三"), " 三", 0, 3)
+    assert_screen(run(6, 1, "一二三\x1b[1;2H\x1b[X"), "  二三", 0, 1)
+    assert_screen(run(6, 1, "一二三\x1b[1;4H\x1b[K"), "一", 0, 3)
+}
+
+test "S001 characters without width change nothing" {
+    assert_screen(run(5, 1, "e\u{301}x\u{200d}y"), "exy", 0, 3)
+}
+
+test "S001 a screen of one cell" {
+    assert_screen(run(1, 1, "ab一c"), "c", 0, 0)
+    assert_screen(run(0, 0, "ab"), "b", 0, 0)
+}
+
+// Cursor movement
+
+test "S001 absolute positions" {
+    assert_screen(run(5, 3, "\x1b[2;3Hx"), "\n  x\n", 1, 3)
+    assert_screen(run(5, 3, "\x1b[2;3fx"), "\n  x\n", 1, 3)
+    assert_screen(run(5, 3, "\x1b[99;99H"), "\n\n", 2, 4)
+    assert_screen(run(5, 3, "xx\x1b[H"), "xx\n\n", 0, 0)
+    assert_screen(run(5, 3, "\x1b[3G\x1b[2d"), "\n\n", 1, 2)
+    assert_screen(run(5, 3, "\x1b[4`"), "\n\n", 0, 3)
+}
+
+test "S001 relative movement stops at the edges" {
+    assert_screen(run(5, 3, "\x1b[2B\x1b[3C\x1b[A\x1b[2D"), "\n\n", 1, 1)
+    assert_screen(run(5, 3, "\x1b[9B\x1b[9C"), "\n\n", 2, 4)
+    assert_screen(run(5, 3, "\x1b[2;2H\x1b[9A\x1b[9D"), "\n\n", 0, 0)
+    assert_screen(run(5, 3, "\x1b[2;2H\x1b[E"), "\n\n", 2, 0)
+    assert_screen(run(5, 3, "\x1b[2;2H\x1b[F"), "\n\n", 0, 0)
+    assert_screen(run(5, 3, "\x1b[2a\x1b[e"), "\n\n", 1, 2)
+    // A parameter of zero counts as one.
+    assert_screen(run(5, 3, "\x1b[0C"), "\n\n", 0, 1)
+}
+
+test "S001 save and restore the cursor" {
+    let t = run(5, 3, "\x1b[2;3H\x1b[31m\x1b7\x1b[H\x1b[0m\x1b8x")
+    assert_screen(t, "\n  x\n", 1, 3)
+    assert style_at(t, 1, 2).foreground == .Palette(1)
+    assert_screen(run(5, 3, "\x1b[2;3H\x1b[s\x1b[H\x1b[ux"), "\n  x\n", 1, 3)
+    // Nothing was saved.
+    assert_screen(run(5, 3, "\x1b[2;3H\x1b8"), "\n\n", 0, 0)
+    // A wrap that was still to come is restored too.
+    assert_screen(run(3, 2, "abc\x1b7\x1b[H\x1b8d"), "abc\nd", 1, 1)
+}
+
+test "S001 index, reverse index and next line" {
+    assert_screen(run(5, 3, "ab\x1bDc"), "ab\n  c\n", 1, 3)
+    assert_screen(run(5, 3, "ab\x1bEc"), "ab\nc\n", 1, 1)
+    assert_screen(on_letters("\x1bM"), "\nabcde\nfghij\nklmno", 0, 0)
+    assert_screen(on_letters("\x1b[2H\x1bM"), "abcde\nfghij\nklmno\npqrst", 0, 0)
+    assert_screen(on_letters("\x1b[4H\x1bD"), "fghij\nklmno\npqrst\n", 3, 0)
+}
+
+test "S001 line feed can include a carriage return" {
+    assert_screen(run(5, 2, "\x1b[20hab\ncd"), "ab\ncd", 1, 2)
+    assert_screen(run(5, 2, "\x1b[20h\x1b[20lab\ncd"), "ab\n  cd", 1, 4)
+}
+
+test "S001 the cursor can be hidden" {
+    assert run(5, 2, "").is_cursor_visible()
+    assert !run(5, 2, "\x1b[?25l").is_cursor_visible()
+    assert run(5, 2, "\x1b[?25l\x1b[?25h").is_cursor_visible()
+}
+
+// Erasing, inserting and deleting
+
+test "S001 erase in line" {
+    assert_screen(on_letters("\x1b[2;3H\x1b[K"), "abcde\nfg\nklmno\npqrst", 1, 2)
+    assert_screen(on_letters("\x1b[2;3H\x1b[1K"), "abcde\n   ij\nklmno\npqrst", 1, 2)
+    assert_screen(on_letters("\x1b[2;3H\x1b[2K"), "abcde\n\nklmno\npqrst", 1, 2)
+}
+
+test "S001 erase in display" {
+    assert_screen(on_letters("\x1b[2;3H\x1b[J"), "abcde\nfg\n\n", 1, 2)
+    assert_screen(on_letters("\x1b[2;3H\x1b[1J"), "\n   ij\nklmno\npqrst", 1, 2)
+    assert_screen(on_letters("\x1b[2;3H\x1b[2J"), "\n\n\n", 1, 2)
+    // Only the scrollback, which S007 adds.
+    assert_screen(on_letters("\x1b[3J"), "abcde\nfghij\nklmno\npqrst", 0, 0)
+}
+
+test "S001 erase, insert and delete characters" {
+    assert_screen(on_letters("\x1b[1;2H\x1b[2X"), "a  de\nfghij\nklmno\npqrst", 0, 1)
+    assert_screen(on_letters("\x1b[1;2H\x1b[2@"), "a  bc\nfghij\nklmno\npqrst", 0, 1)
+    assert_screen(on_letters("\x1b[1;2H\x1b[2P"), "ade\nfghij\nklmno\npqrst", 0, 1)
+    assert_screen(on_letters("\x1b[1;2H\x1b[99P"), "a\nfghij\nklmno\npqrst", 0, 1)
+    assert_screen(on_letters("\x1b[1;2H\x1b[99@"), "a\nfghij\nklmno\npqrst", 0, 1)
+}
+
+test "S001 inserting and deleting never leaves half a wide character" {
+    assert_screen(run(6, 1, "一二三\x1b[1;2H\x1b[@"), "   二", 0, 1)
+    assert_screen(run(6, 1, "一二三\x1b[1;1H\x1b[P"), " 二三", 0, 0)
+    assert_screen(run(6, 1, "一二三\x1b[1;2H\x1b[P"), " 二三", 0, 1)
+}
+
+test "S001 insert and delete lines" {
+    assert_screen(on_letters("\x1b[2;3H\x1b[L"), "abcde\n\nfghij\nklmno", 1, 0)
+    assert_screen(on_letters("\x1b[2;3H\x1b[2M"), "abcde\npqrst\n\n", 1, 0)
+    assert_screen(on_letters("\x1b[2;3H\x1b[99M"), "abcde\n\n\n", 1, 0)
+}
+
+test "S001 insert mode moves the rest of the line" {
+    assert_screen(on_letters("\x1b[1;2H\x1b[4hXY\x1b[4lZ"), "aXYZc\nfghij\nklmno\npqrst", 0, 4)
+}
+
+test "S001 repeat the last character" {
+    assert_screen(run(5, 2, "ab\x1b[3b"), "abbbb\n", 0, 4)
+    assert_screen(run(5, 2, "\x1b[3b"), "\n", 0, 0)
+    assert_screen(run(5, 2, "一\x1b[b"), "一一\n", 0, 4)
+}
+
+// Scroll region
+
+test "S001 scrolling stays inside the region" {
+    let margins = "\x1b[2;3r"
+    assert_screen(on_letters(margins), "abcde\nfghij\nklmno\npqrst", 0, 0)
+    assert_screen(on_letters("$margins\x1b[3H\n"), "abcde\nklmno\n\npqrst", 2, 0)
+    assert_screen(on_letters("$margins\x1b[2H\x1bM"), "abcde\n\nfghij\npqrst", 1, 0)
+    assert_screen(on_letters("$margins\x1b[S"), "abcde\nklmno\n\npqrst", 0, 0)
+    assert_screen(on_letters("$margins\x1b[T"), "abcde\n\nfghij\npqrst", 0, 0)
+    assert_screen(on_letters("$margins\x1b[2H\x1b[L"), "abcde\n\nfghij\npqrst", 1, 0)
+    assert_screen(on_letters("$margins\x1b[2H\x1b[M"), "abcde\nklmno\n\npqrst", 1, 0)
+    // Below the region the last row does not scroll, and lines cannot be inserted.
+    assert_screen(on_letters("$margins\x1b[4H\n"), "abcde\nfghij\nklmno\npqrst", 3, 0)
+    assert_screen(on_letters("$margins\x1b[4H\x1b[L"), "abcde\nfghij\nklmno\npqrst", 3, 0)
+}
+
+test "S001 the region limits relative movement" {
+    let margins = "\x1b[2;3r"
+    assert_screen(on_letters("$margins\x1b[3H\x1b[9A"), "abcde\nfghij\nklmno\npqrst", 1, 0)
+    assert_screen(on_letters("$margins\x1b[2H\x1b[9B"), "abcde\nfghij\nklmno\npqrst", 2, 0)
+    assert_screen(on_letters("$margins\x1b[1H\x1b[9A"), "abcde\nfghij\nklmno\npqrst", 0, 0)
+    assert_screen(on_letters("$margins\x1b[4H\x1b[9B"), "abcde\nfghij\nklmno\npqrst", 3, 0)
+}
+
+test "S001 an invalid region is ignored" {
+    assert_screen(on_letters("\x1b[3;2r\x1b[4H\n"), "fghij\nklmno\npqrst\n", 3, 0)
+    assert_screen(on_letters("\x1b[2;3r\x1b[r\x1b[4H\n"), "fghij\nklmno\npqrst\n", 3, 0)
+}
+
+test "S001 positions can count from the region" {
+    let origin = "\x1b[2;3r\x1b[?6h"
+    assert_screen(on_letters(origin), "abcde\nfghij\nklmno\npqrst", 1, 0)
+    assert_screen(on_letters("$origin\x1b[9;2H"), "abcde\nfghij\nklmno\npqrst", 2, 1)
+    assert_screen(on_letters("$origin\x1b[?6l"), "abcde\nfghij\nklmno\npqrst", 0, 0)
+}
+
+// Colours and attributes
+
+test "S001 text attributes" {
+    let t = run(20, 1, "\x1b[1;2;3;4;5;7;8;9mx\x1b[22;23;24;25;27;28;29my")
+    let on = Style {
+        bold: true, dim: true, italic: true, underline: .Single, blink: true, inverse: true,
+        hidden: true, struck: true, ..Style.plain()
+    }
+    assert style_at(t, 0, 0) == on
+    assert style_at(t, 0, 1) == Style.plain()
+    assert style_at(run(5, 1, "\x1b[1mx\x1b[my"), 0, 1) == Style.plain()
+}
+
+test "S001 kinds of underline" {
+    let t = run(20, 1, "\x1b[4:3ma\x1b[4:0mb\x1b[21mc\x1b[4:4md\x1b[4:5me\x1b[4:2mf\x1b[4:1mg\x1b[4:9mh")
+    assert style_at(t, 0, 0).underline == .Curly
+    assert style_at(t, 0, 1).underline == .None
+    assert style_at(t, 0, 2).underline == .Double
+    assert style_at(t, 0, 3).underline == .Dotted
+    assert style_at(t, 0, 4).underline == .Dashed
+    assert style_at(t, 0, 5).underline == .Double
+    assert style_at(t, 0, 6).underline == .Single
+    assert style_at(t, 0, 7).underline == .Single
+}
+
+test "S001 the 16 colours" {
+    let t = run(20, 1, "\x1b[31;42mx\x1b[95;106my\x1b[39;49mz")
+    assert style_at(t, 0, 0).foreground == .Palette(1)
+    assert style_at(t, 0, 0).background == .Palette(2)
+    assert style_at(t, 0, 1).foreground == .Palette(13)
+    assert style_at(t, 0, 1).background == .Palette(14)
+    assert style_at(t, 0, 2) == Style.plain()
+}
+
+test "S001 256 colours and true colour" {
+    let orange = Colour.Rgb { red: 255, green: 128, blue: 0 }
+    let t = run(20, 1, "\x1b[38;5;200;48;2;255;128;0;1mx")
+    assert style_at(t, 0, 0) == Style {
+        foreground: .Palette(200), background: orange, bold: true, ..Style.plain()
+    }
+    // With colons, with and without the place for a colour space.
+    assert style_at(run(5, 1, "\x1b[38:2:255:128:0mx"), 0, 0).foreground == orange
+    assert style_at(run(5, 1, "\x1b[38:2::255:128:0mx"), 0, 0).foreground == orange
+    assert style_at(run(5, 1, "\x1b[38:5:200mx"), 0, 0).foreground == .Palette(200)
+    assert style_at(run(5, 1, "\x1b[58:2::255:128:0mx"), 0, 0).underline_colour == orange
+    assert style_at(run(5, 1, "\x1b[58;5;3m\x1b[59mx"), 0, 0) == Style.plain()
+}
+
+test "S001 broken colours change nothing" {
+    for bad in ["38", "38;5", "38;2;1;2", "38;5;256", "38;2;256;0;0", "38;9;1", "38:2:1", "38:5"] {
+        assert style_at(run(5, 1, "\x1b[${bad}mx"), 0, 0).foreground == .Default
+    }
+}
+
+test "S001 erased cells take the background colour" {
+    let t = run(5, 3, "\x1b[1;4;31;44m\x1b[2J")
+    assert style_at(t, 2, 4) == Style { background: .Palette(4), ..Style.plain() }
+    let scrolled = run(5, 2, "\x1b[2H\x1b[44m\n")
+    assert style_at(scrolled, 1, 3).background == .Palette(4)
+    assert style_at(scrolled, 0, 3).background == .Default
+}
+
+test "S001 line drawing characters" {
+    assert_screen(run(9, 1, "\x1b(0lqk\x1b(Bq"), "┌─┐q", 0, 4)
+    // The second set, reached with shift out and shift in.
+    assert_screen(run(9, 1, "\x1b)0q\x0eq\x0fq"), "q─q", 0, 3)
+}
+
+// Alternate screen
+
+test "S001 the alternate screen gives back content and cursor" {
+    let t = run(5, 3, "ab\r\ncd\x1b[31m")
+    t.feed("\x1b[?1049h")
+    assert t.is_on_alternate_screen()
+    assert_screen(t, "\n\n", 1, 2)
+    t.feed("\x1b[H\x1b[42mvim\x1b[3;5H")
+    assert_screen(t, "vim\n\n", 2, 4)
+    t.feed("\x1b[?1049l")
+    assert !t.is_on_alternate_screen()
+    assert_screen(t, "ab\ncd\n", 1, 2)
+    t.feed("x")
+    assert style_at(t, 1, 2) == Style { foreground: .Palette(1), ..Style.plain() }
+    // The next program starts with an empty screen.
+    t.feed("\x1b[?1049h")
+    assert_screen(t, "\n\n", 1, 3)
+}
+
+test "S001 older ways to the alternate screen" {
+    let t = run(5, 2, "ab\x1b[?47hcd\x1b[?47l")
+    assert_screen(t, "ab\n", 0, 4)
+    t.feed("\x1b[?47h")
+    assert_screen(t, "  cd\n", 0, 4)
+    t.feed("\x1b[?1047l\x1b[?1047h")
+    assert_screen(t, "\n", 0, 4)
+    assert_screen(run(5, 2, "ab\x1b[?1048h\x1b[2H\x1b[?1048lc"), "abc\n", 0, 3)
+}
+
+test "S001 switching twice in the same direction does no harm" {
+    let t = run(5, 2, "ab\x1b[?1049h\x1b[?1049hcd\x1b[?1049l\x1b[?1049l")
+    assert text_of_screen(t) == "ab\n"
+}
+
+// Resets
+
+test "S001 full reset" {
+    let t = run(5, 3, "ab\x1b[?1049h\x1b[31;1m\x1b[2;3r\x1b[?6h\x1b[?7l\x1b[?25l\x1b[4h\x1b(0\x1b[3gx\x1bc")
+    assert_screen(t, "\n\n", 0, 0)
+    assert !t.is_on_alternate_screen() && t.is_cursor_visible()
+    t.feed("qbcdef")
+    assert_screen(t, "qbcde\nf\n", 1, 1)
+    assert style_at(t, 0, 0) == Style.plain()
+}
+
+test "S001 soft reset keeps the text" {
+    let t = on_letters("\x1b[2;3r\x1b[?6h\x1b[31m\x1b[4h\x1b[?25l\x1b[!p")
+    assert_screen(t, "abcde\nfghij\nklmno\npqrst", 1, 0)
+    assert t.is_cursor_visible()
+    t.feed("\x1b[Hx")
+    assert_screen(t, "xbcde\nfghij\nklmno\npqrst", 0, 1)
+    assert style_at(t, 0, 0) == Style.plain()
+}
+
+test "S001 alignment pattern" {
+    assert_screen(run(3, 2, "\x1b[2H\x1b#8"), "EEE\nEEE", 0, 0)
+}
+
+test "S001 unknown sequences are ignored" {
+    let t = run(9, 1, "a\x1b[?9999h\x1b[5~\x1b[>c\x1b[1 q\x1b(Kb\x1b%Gc\x1b[>4;2md\x1b=\x07")
+    assert_screen(t, "abcd", 0, 4)
+    assert style_at(t, 0, 3) == Style.plain()
+}
+
+// Changed rows
+
+priv fn changed_rows(t: Terminal) -> str {
+    let out: str = ""
+    for row in 0..t.rows() { out.push(if t.is_changed(row) { "x" } else { "-" }) }
+    out
+}
+
+/// The rows that one input changes on a screen that was already drawn.
+priv fn changes_of(input: str) -> str {
+    let t = on_letters("\x1b[2;2H")
+    t.clear_changes()
+    t.feed(input)
+    changed_rows(t)
+}
+
+test "S001 only changed rows are reported" {
+    assert changed_rows(run(5, 4, "")) == "xxxx"
+    assert changes_of("") == "----"
+    assert changes_of("x") == "-x--"
+    assert changes_of("一") == "-x--"
+    assert changes_of("\x1b[H\x1b[31m\x1b[?25l") == "----"
+    assert changes_of("\x1b[K") == "-x--"
+    assert changes_of("\x1b[J") == "-xxx"
+    assert changes_of("\x1b[1J") == "xx--"
+    assert changes_of("\x1b[@") == "-x--"
+    assert changes_of("\x1b[P") == "-x--"
+    assert changes_of("\x1b[X") == "-x--"
+    assert changes_of("\x1b[L") == "-xxx"
+    assert changes_of("\x1b[2;3r\x1b[S") == "-xx-"
+    assert changes_of("\x1b[4H\n") == "xxxx"
+    assert changes_of("\x1b[?1049h") == "xxxx"
+    assert changes_of("wxyzW") == "-xx-"
+}

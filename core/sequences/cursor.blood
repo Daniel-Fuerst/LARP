@@ -1,0 +1,104 @@
+// Cursor movement, tabs and the scroll region.
+namespace larp.core
+
+priv fn backspace(mut t: Terminal) {
+    move_cursor(mut t, t.cursor.row, t.cursor.column - std.num.min(1, t.cursor.column))
+}
+
+priv fn line_feed(mut t: Terminal) {
+    if t.feeds_new_line { t.cursor.column = 0 }
+    index(mut t)
+}
+
+priv fn index(mut t: Terminal) {
+    t.cursor.wraps_next = false
+    move_down_or_scroll(mut t)
+}
+
+priv fn next_line(mut t: Terminal) {
+    t.cursor.column = 0
+    index(mut t)
+}
+
+priv fn reverse_index(mut t: Terminal) {
+    t.cursor.wraps_next = false
+    if t.cursor.row == t.top {
+        scroll_region_down(mut t, t.top, 1)
+    } else if t.cursor.row > 0 {
+        t.cursor.row = t.cursor.row - 1
+    }
+}
+
+/// Up to the top of the scroll region, or of the screen if the cursor is already above the region.
+priv fn cursor_up(mut t: Terminal, n: u64) {
+    let row = t.cursor.row
+    let limit = if row >= t.top { t.top } else { 0 }
+    move_cursor(mut t, row - std.num.min(n, row - limit), t.cursor.column)
+}
+
+priv fn cursor_down(mut t: Terminal, n: u64) {
+    let row = t.cursor.row
+    let limit = if row < t.bottom { t.bottom - 1 } else { t.rows - 1 }
+    move_cursor(mut t, std.num.min(row + n, limit), t.cursor.column)
+}
+
+/// An absolute position. In origin mode it counts from the scroll region and stays inside.
+priv fn cursor_position(mut t: Terminal, row: u64, column: u64) {
+    let target = if t.origin { std.num.min(t.top + row, t.bottom - 1) } else { row }
+    move_cursor(mut t, target, column)
+}
+
+priv fn save_cursor(mut t: Terminal) {
+    t.saved = SavedCursor {
+        cursor: t.cursor, pen: t.pen, origin: t.origin, charsets: t.charsets
+    }
+}
+
+priv fn restore_cursor(mut t: Terminal) {
+    t.cursor = t.saved.cursor
+    t.origin = t.saved.origin
+    t.charsets = t.saved.charsets
+    set_pen(mut t, t.saved.pen)
+}
+
+/// A region needs at least two rows. Setting one moves the cursor to the first position.
+priv fn set_scroll_region(mut t: Terminal) {
+    let top = parameter_or(t.parser, 0, 1) - 1
+    let bottom = std.num.min(parameter_or(t.parser, 1, t.rows), t.rows)
+    if top + 1 >= bottom { return }
+    t.top = top
+    t.bottom = bottom
+    cursor_position(mut t, 0, 0)
+}
+
+priv fn set_default_tab_stops(mut t: Terminal) {
+    for column in 0..t.columns { t.tab_stops[column] = column % 8 == 0 }
+}
+
+priv fn tab_forward(mut t: Terminal, n: u64) {
+    let column = t.cursor.column
+    for _ in 0..std.num.min(n, t.columns) {
+        if column == t.columns - 1 { break }
+        column = column + 1
+        while column < t.columns - 1 && !t.tab_stops[column] { column = column + 1 }
+    }
+    move_cursor(mut t, t.cursor.row, column)
+}
+
+priv fn tab_backward(mut t: Terminal, n: u64) {
+    let column = t.cursor.column
+    for _ in 0..std.num.min(n, t.columns) {
+        if column == 0 { break }
+        column = column - 1
+        while column > 0 && !t.tab_stops[column] { column = column - 1 }
+    }
+    move_cursor(mut t, t.cursor.row, column)
+}
+
+priv fn clear_tab_stops(mut t: Terminal, which: u64) {
+    if which == 0 {
+        t.tab_stops[t.cursor.column] = false
+    } else if which == 3 {
+        fill_range(mut t.tab_stops, 0, t.tab_stops.len(), false)
+    }
+}

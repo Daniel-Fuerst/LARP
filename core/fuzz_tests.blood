@@ -1,0 +1,152 @@
+// Random output must neither crash the terminal nor confuse it, however it is cut into pieces.
+namespace larp.core
+
+/// Beginnings, ends and complete sequences, so that random input reaches more than the error paths.
+priv const FRAGMENTS: [str; 44] = [
+    "\x1b", "\x1b[", "\x1b[?", "\x1b]0;", "\x1bP", "\x1b\\", "\x07", "\x18", ";", ":", "0", "1", "7",
+    "99999999999", "H", "J", "K", "L", "M", "P", "@", "X", "S", "T", "b", "r", "m", "h", "l", "\r", "\n",
+    "\t", "\x08", "一", "é", "e\u{301}", "abc", "\x1b[?1049h", "\x1b[?1049l", "\x1b[38;2;", "\x1b[2;5r",
+    "\x1b[4h", "\x1b(0", "\x1bM"
+]
+
+priv fn random_output(mut rng: std.rand.Rng, pieces: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..pieces {
+        if rng.below(4) == 0 {
+            out.push_byte(rng.below(256).to_u8())
+        } else {
+            out.push_str(FRAGMENTS[rng.below(FRAGMENTS.len())])
+        }
+    }
+    out
+}
+
+/// What has to be true after any output.
+priv fn check_state(t: Terminal) needs { std.test.Asserts } {
+    assert t.cursor.row < t.rows && t.cursor.column < t.columns
+    assert t.top < t.bottom && t.bottom <= t.rows
+    assert t.styles.count <= t.styles.styles.len()
+    let seen: Vec<bool> = Vec.filled<bool>(t.rows, false)
+    for row in 0..t.rows {
+        let start = t.grid.starts[row]
+        assert start % t.columns == 0 && !seen[start / t.columns]
+        seen[start / t.columns] = true
+        for column in 0..t.columns {
+            let cell = t.cell(row, column)
+            assert cell.style_number().to_u64() < t.styles.count
+            // The halves of a wide character only appear together.
+            if cell.is_wide() { assert column + 1 < t.columns && t.cell(row, column + 1).is_tail() }
+            if cell.is_tail() { assert column > 0 && t.cell(row, column - 1).is_wide() }
+        }
+    }
+}
+
+priv fn check_same(a: Terminal, b: Terminal) needs { std.test.Asserts } {
+    assert a.cursor == b.cursor && a.pen == b.pen && a.is_alternate == b.is_alternate
+    assert a.top == b.top && a.bottom == b.bottom
+    for row in 0..a.rows {
+        assert a.is_wrapped(row) == b.is_wrapped(row) && a.is_changed(row) == b.is_changed(row)
+        for column in 0..a.columns {
+            let x = a.cell(row, column)
+            let y = b.cell(row, column)
+            assert x.character() == y.character() && x.is_wide() == y.is_wide()
+            assert a.style_of(x) == b.style_of(y)
+        }
+    }
+}
+
+test "S001 any split of the input gives the same screen" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..60 {
+        let input = random_output(mut rng, 200)
+        let bytes = input.view_of()
+        let columns = rng.below(20) + 1
+        let rows = rng.below(8) + 1
+        let whole = run(columns, rows, bytes)
+        let single = Terminal.new(columns, rows)
+        for i in 0..bytes.len() { single.feed(bytes[i..i + 1]) }
+        check_same(whole, single)
+        let random = Terminal.new(columns, rows)
+        let from: u64 = 0
+        while from < bytes.len() {
+            let to = std.num.min(from + rng.below(12), bytes.len())
+            random.feed(bytes[from..to])
+            from = to
+        }
+        check_same(whole, random)
+    }
+}
+
+test "S001 hostile input keeps the state valid and later text readable" (seed: u64) {
+    let rng = std.rand.seeded(seed + 1000)
+    for _ in 0..60 {
+        let t = Terminal.new(rng.below(20) + 2, rng.below(8) + 1)
+        for _ in 0..10 {
+            t.feed(random_output(mut rng, 50).view_of())
+            check_state(t)
+        }
+        t.feed("\x18\x1bcok")
+        check_state(t)
+        assert text_of_screen(t).trim_end() == "ok"
+    }
+}
+
+test "S001 random bytes keep the state valid" (seed: u64) {
+    let rng = std.rand.seeded(seed + 2000)
+    let t = Terminal.new(40, 10)
+    let noise = std.bytes.Bytes.new()
+    for _ in 0..20000 { noise.push_byte(rng.below(256).to_u8()) }
+    t.feed(noise.view_of())
+    check_state(t)
+    t.feed("\x18\x1bcok")
+    assert text_of_screen(t).trim_end() == "ok"
+}
+
+test "S001 endless sequences and huge numbers use no memory" {
+    let t = Terminal.new(80, 24)
+    let long = std.bytes.Bytes.new()
+    for start in ["\x1b[", "\x1b]0;", "\x1bP", "\x1b("] {
+        long.push_str(start)
+        for _ in 0..50000 { long.push_str("9;") }
+        long.push_byte(0x18)
+    }
+    long.push_str("\x1b[99999999999999999999b\x1b[4294967296A\x1b[18446744073709551616;1H\x1b[99999S")
+    long.push_str("\x1b[99999L\x1b[99999@\x1b[99999X\x1b[99999I\x1b[99999Zok")
+    let before = std.perf.heap_allocs()
+    t.feed(long.view_of())
+    assert std.perf.heap_allocs() == before
+    check_state(t)
+    assert text_of_screen(t).contains("ok")
+}
+
+test "S001 more colours than the style table holds" {
+    let t = Terminal.new(20, 5)
+    let limit = t.styles.styles.len()
+    let input = std.bytes.Bytes.new()
+    for i in 0..limit * 5 {
+        input.push_str("\x1b[38;2;${i / 65536 % 256};${i / 256 % 256};${i % 256}mx")
+    }
+    let before = std.perf.heap_allocs()
+    t.feed(input.view_of())
+    assert std.perf.heap_allocs() == before
+    check_state(t)
+    // The last 100 characters are still on the screen, each in its own colour.
+    for k in 0u64..100 {
+        let i = limit * 5 - 100 + k
+        let expected = Colour.Rgb {
+            red: (i / 65536 % 256).to_u8(), green: (i / 256 % 256).to_u8(), blue: (i % 256).to_u8()
+        }
+        assert t.style_of(t.cell(k / 20, k % 20)).foreground == expected
+    }
+}
+
+test "S001 ordinary output does not allocate" {
+    let t = Terminal.new(80, 24)
+    let input = std.bytes.Bytes.new()
+    for i in 0u64..500 {
+        input.push_str("\x1b[${i % 24 + 1};${i % 70 + 1}H\x1b[3${i % 8};1mtext 一 é\x1b[0m\x1b[K\r\n")
+    }
+    let before = std.perf.heap_allocs()
+    t.feed(input.view_of())
+    assert std.perf.heap_allocs() == before
+}

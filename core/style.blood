@@ -1,0 +1,115 @@
+namespace larp.core
+
+@derive(Copy, Eq, Show)
+pub enum Colour {
+    /// The foreground or background of the theme, whichever fits.
+    Default
+    /// 0 to 15 come from the theme, the rest is the fixed palette of 256 colours.
+    Palette { number: u8 }
+    Rgb { red: u8, green: u8, blue: u8 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Underline { None, Single, Double, Curly, Dotted, Dashed }
+
+/// Everything about a cell except its character.
+@derive(Copy, Eq, Show)
+pub struct Style {
+    pub foreground: Colour
+    pub background: Colour
+    /// `.Default` means the colour of the text.
+    pub underline_colour: Colour
+    pub underline: Underline
+    pub bold: bool
+    pub dim: bool
+    pub italic: bool
+    pub blink: bool
+    pub inverse: bool
+    pub hidden: bool
+    pub struck: bool
+}
+
+pub fn Style.plain() -> Style {
+    Style {
+        foreground: .Default, background: .Default, underline_colour: .Default, underline: .None
+        bold: false, dim: false, italic: false, blink: false, inverse: false, hidden: false
+        struck: false
+    }
+}
+
+priv fn colour_bits(c: Colour) -> u64 {
+    match c {
+        .Default => 0
+        .Palette { number } => 0x1000000 | number.to_u64()
+        .Rgb { red, green, blue } => {
+            0x2000000 | (red.to_u64() << 16) | (green.to_u64() << 8) | blue.to_u64()
+        }
+    }
+}
+
+priv fn flag(on: bool, bit: u64) -> u64 { if on { 1u64 << bit } else { 0 } }
+
+priv fn underline_bits(u: Underline) -> u64 {
+    match u { .None => 0, .Single => 1, .Double => 2, .Curly => 3, .Dotted => 4, .Dashed => 5 }
+}
+
+@overflow(wrap)
+priv fn hash_style(s: Style) -> u64 {
+    let flags = flag(s.bold, 0) | flag(s.dim, 1) | flag(s.italic, 2) | flag(s.blink, 3)
+        | flag(s.inverse, 4) | flag(s.hidden, 5) | flag(s.struck, 6) | (underline_bits(s.underline) << 7)
+    let h = colour_bits(s.foreground) | (colour_bits(s.background) << 32)
+    h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9
+    h = h ^ colour_bits(s.underline_colour) ^ (flags << 32)
+    h = (h ^ (h >> 32)) * 0x94d049bb133111eb
+    h ^ (h >> 31)
+}
+
+/// All styles in use, each with a number that cells refer to. Number 0 is the plain style. The table
+/// never grows: once it is full, the terminal drops the styles that no cell uses any more.
+priv struct StyleTable {
+    styles: Vec<Style>
+    count: u64
+    /// Hash table of style numbers. Zero marks a free slot; the plain style is not in it.
+    slots: Vec<u32>
+}
+
+/// Slots tried before a style is entered a second time. Output is untrusted and could choose colours
+/// that all land in one place; a duplicate costs one entry, a long search would cost time.
+priv const MAX_TRIES: u64 = 16
+
+priv fn new_style_table(limit: u64) -> StyleTable {
+    let slots: u64 = 16
+    while slots < limit * 2 { slots = slots * 2 }
+    StyleTable {
+        styles: Vec.filled<Style>(limit, Style.plain()), count: 1
+        slots: Vec.filled<u32>(slots, 0)
+    }
+}
+
+/// The number of a style, entered if it is new. `.None` if the table is full.
+priv fn number_of(mut t: StyleTable, style: Style) -> Option<u32> {
+    if style == Style.plain() { return .Some(0) }
+    let mask = t.slots.len() - 1
+    let slot = hash_style(style) & mask
+    let free: Option<u64> = .None
+    for _ in 0..MAX_TRIES {
+        let number = t.slots[slot]
+        if number == 0 {
+            free = .Some(slot)
+            break
+        }
+        if t.styles[number.to_u64()] == style { return .Some(number) }
+        slot = (slot + 1) & mask
+    }
+    if t.count == t.styles.len() { return .None }
+    let number = t.count.to_u32()
+    t.styles[t.count] = style
+    t.count = t.count + 1
+    if free is .Some(at) { t.slots[at] = number }
+    .Some(number)
+}
+
+priv fn forget_styles(mut t: StyleTable) {
+    t.count = 1
+    fill_range(mut t.slots, 0, t.slots.len(), 0)
+}
