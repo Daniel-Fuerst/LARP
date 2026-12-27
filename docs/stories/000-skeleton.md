@@ -1,6 +1,6 @@
 # S000: Project skeleton, tests and benchmarks
 
-- **Status:** Proposed · **Order:** 1 · **Depends on:** –
+- **Status:** In review · **Order:** 1 · **Depends on:** –
 
 ## Story
 
@@ -34,5 +34,6 @@ every later story is checked the same way.
 ## Notes
 
 - Creates the workspace of ADR 0002, `README.md`, `docs/architecture.md` and the git repository.
-- **Open:** whether and where the project is hosted. CI depends on that; until then the checks run locally
-  through one script.
+- Hosting is left open (owner, 2026-12-27): no remote and no CI for now. The checks run locally through
+  one script, `check` in `tools/`.
+- The benchmark tolerance is 5 %. How it was measured is in `docs/benchmarks.md`.

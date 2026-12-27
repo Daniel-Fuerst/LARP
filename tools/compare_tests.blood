@@ -67,10 +67,17 @@ test "S000 benchmarks on one side only are named and pass" {
     assert !all[0].outcome.fails_the_check() && !all[2].outcome.fails_the_check()
 }
 
+/// The parts of the output of `blood --json bench` that the comparison reads.
+priv fn run_output(name1: str, ns1: str, name2: str, ns2: str) -> str {
+    let one = "{\"name\":\"$name1\",\"stats\":{\"median_ns_per_iter\":$ns1}}"
+    let two = "{\"name\":\"$name2\",\"stats\":{\"median_ns_per_iter\":$ns2}}"
+    "{\"ok\":true,\"benchmarks\":[$one,$two]}"
+}
+
 test "S000 the output of blood bench is read" {
     let series: Vec<Series> = []
-    let first = r#"{"ok":true,"benchmarks":[{"name":"a","stats":{"median_ns_per_iter":1.5}},{"name":"b","stats":{"median_ns_per_iter":2000}}]}"#
-    let second = r#"{"ok":true,"benchmarks":[{"name":"b","stats":{"median_ns_per_iter":2001.25}},{"name":"a","stats":{"median_ns_per_iter":0.25}}]}"#
+    let first = run_output("a", "1.5", "b", "2000")
+    let second = run_output("b", "2001.25", "a", "0.25")
     add_run(mut series, first)?
     add_run(mut series, second)?
     assert series.len() == 2

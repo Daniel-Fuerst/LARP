@@ -1,6 +1,6 @@
 # ADR 0004: Own terminal core and pseudo-terminal
 
-- **Status:** Proposed (own implementation: decided by the owner, 2026-12-27)
+- **Status:** Accepted 2026-12-27 (own implementation: decided by the owner, 2026-12-27)
 - **Date:** 2026-12-27
 - **Deciders:** project owner
 

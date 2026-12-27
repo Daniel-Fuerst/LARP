@@ -1,6 +1,6 @@
-// The layer check of ADR 0002. `blood check` accepts a function in `core` that asks for file access,
-// so these tests read the sources of `core` and `render` and refuse it. The rules live in a test file
-// because the program itself never needs them.
+// The layer check of ADR 0002. `blood check` accepts a function in `core` that asks for file
+// access, so these tests read the sources of `core` and `render` and refuse it. The rules live in a
+// test file because the program itself never needs them.
 namespace larp.app
 
 priv fn assert_refused(source: str, line: u64, reason: str) {
@@ -80,7 +80,8 @@ test "S000 layer check ignores comments and text" {
     assert_allowed("let s = \"\"\"\n  \"std.Unsafe\"\n  \"\"\"")
     assert_allowed("let q = '\"' let r = '\\'' let s = \"std.Unsafe\"")
     // Code after a text must still be seen, and its line must still be right.
-    assert_refused("let q = '\"'\nlet s = \"a\\\"b\"\nextern service C {}", 3, "declares C functions")
+    assert_refused("let q = '\"'\nlet s = \"a\\\"b\"\nextern service C {}", 3,
+        "declares C functions")
     assert_refused("let s = \"a $${g(\"}\")} b\"\nextern service C {}", 2, "declares C functions")
 }
 
@@ -131,7 +132,7 @@ priv fn layer_findings(file: str, source: str) -> Vec<str> {
             found.push("$file:$line: uses `std.Unsafe`")
         } else if word == "extern" && word_is(words, i + 1, "service") {
             found.push("$file:$line: declares C functions")
-        } else if word == "@" && (word_is(words, i + 1, "c_fn") || word_is(words, i + 1, "export")) {
+        } else if word == "@c_fn" || word == "@export" {
             found.push("$file:$line: exports a function to C")
         } else if word == "needs" {
             report_services(file, "needs", words, i + 1, mut found)
@@ -167,7 +168,8 @@ priv fn report_services(
     }
 }
 
-/// A dotted name such as `std.sys.Fs`, or one punctuation character. Comments and text are left out.
+/// A dotted name such as `std.sys.Fs`, an attribute such as `@export`, or one punctuation
+/// character. Comments and text are left out.
 priv struct Word { text: str, line: u64 }
 
 priv fn word_is(words: Vec<Word>, i: u64, text: str) -> bool {
@@ -210,7 +212,7 @@ priv fn read_code(mut r: Reader, src: [u8], in_text: bool) {
             read_text(mut r, src)
         } else if b == 'r' && raw_text_hashes(src, r.at + 1) is .Some(hashes) {
             skip_raw_text(mut r, src, hashes)
-        } else if is_name_byte(b) {
+        } else if is_name_byte(b) || b == '@' {
             read_name(mut r, src)
         } else if std.text.is_ascii_space(b) {
             step(mut r, src)
@@ -240,6 +242,10 @@ priv fn text_of(bytes: [u8]) -> str {
 priv fn read_name(mut r: Reader, src: [u8]) {
     let line = r.line
     let name: str = ""
+    if byte_is(src, r.at, '@') {
+        name.push("@")
+        r.at = skip_space(src, r.at + 1)
+    }
     loop {
         if byte_is(src, r.at, 'r') && byte_is(src, r.at + 1, '#') { r.at = r.at + 2 }
         let from = r.at
@@ -250,7 +256,7 @@ priv fn read_name(mut r: Reader, src: [u8]) {
         let next = skip_space(src, dot + 1)
         if next >= src.len() || !is_name_byte(src[next]) { break }
         name.push(".")
-        // The line of a name is where it starts, but the reader must still count the lines inside it.
+        // A name counts as being on its first line, but the lines inside it still count.
         while r.at < next { step(mut r, src) }
     }
     r.words.push(Word { text: name, line })
@@ -298,7 +304,9 @@ priv fn skip_raw_text(mut r: Reader, src: [u8], hashes: u64) {
     while r.at < src.len() {
         if src[r.at] == '"' {
             let closing: u64 = 0
-            while closing < hashes && byte_is(src, r.at + 1 + closing, '#') { closing = closing + 1 }
+            while closing < hashes && byte_is(src, r.at + 1 + closing, '#') {
+                closing = closing + 1
+            }
             if closing == hashes {
                 r.at = r.at + 1 + hashes
                 return

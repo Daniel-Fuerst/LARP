@@ -1,6 +1,6 @@
 # ADR 0002: Four layers as separate packages
 
-- **Status:** Proposed
+- **Status:** Accepted 2026-12-27
 - **Date:** 2026-12-27
 - **Deciders:** project owner
 

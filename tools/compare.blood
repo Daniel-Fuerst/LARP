@@ -1,5 +1,5 @@
-// Decides whether a change is slower than its baseline. Works on plain numbers, so that the rules are
-// tested with fixed values; running the benchmarks is the job of `main.blood`.
+// Decides whether a change is slower than its baseline. Works on plain numbers, so that the rules
+// are tested with fixed values; running the benchmarks is the job of `main.blood`.
 namespace larp.tools
 
 /// The times of one benchmark, one per run, in picoseconds per iteration.
@@ -35,8 +35,9 @@ pub fn Comparison.difference_permille(c: Comparison) -> i64 {
     ((ratio - 1.0) * 1000.0).round().to_i64()
 }
 
-/// Compares the runs of one benchmark. The standard library judges how certain the difference is; a
-/// slowdown it cannot confirm still counts as unclear if the medians differ by more than the tolerance.
+/// Compares the runs of one benchmark. The standard library judges how certain the difference is. A
+/// slowdown it cannot confirm still counts as unclear if the medians differ by more than the
+/// tolerance.
 pub fn compare(
     name: str, baseline_ps: [u64], change_ps: [u64], tolerance_permille: u32
 ) -> Comparison {
@@ -51,7 +52,8 @@ pub fn compare(
         .Faster { .. } => .Faster
         .Slower { .. } => .Slower
         .Inconclusive { .. } => {
-            if result.difference_permille() > tolerance_permille.to_i64() { .Unclear } else { .Same }
+            let is_above = result.difference_permille() > tolerance_permille.to_i64()
+            if is_above { .Unclear } else { .Same }
         }
     }
     result

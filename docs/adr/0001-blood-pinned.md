@@ -1,6 +1,6 @@
 # ADR 0001: Blood as the language, pinned to one version
 
-- **Status:** Proposed (the language itself was set by the owner)
+- **Status:** Accepted 2026-12-27 (the language itself was set by the owner)
 - **Date:** 2026-12-27
 - **Deciders:** project owner
 

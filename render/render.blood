@@ -1,3 +1,3 @@
 // Turns screen cells, glyphs and theme values into pixels in a buffer (ADR 0002).
-// Empty until S003 draws the first screen; the package exists so that its limits are already checked.
+// Empty until S003 draws the first screen; it exists already so that its limits are checked.
 namespace larp.render

@@ -1,6 +1,6 @@
 # ADR 0005: Settings and themes as small TOML files
 
-- **Status:** Proposed
+- **Status:** Accepted 2026-12-27
 - **Date:** 2026-12-27
 - **Deciders:** project owner
 

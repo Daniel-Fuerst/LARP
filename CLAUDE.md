@@ -56,10 +56,15 @@ order and conventions).
 
 ## Build and check
 
-These work once S000 is done:
-
 ```sh
 blood check && blood lint
 blood test
 blood build larp.app.main -o larp
+```
+
+Before handing over a story, run everything including the tools and the benchmark comparison with `main`
+(`docs/benchmarks.md`):
+
+```sh
+cd tools && blood run larp.tools.main -- check
 ```

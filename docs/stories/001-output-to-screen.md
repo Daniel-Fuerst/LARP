@@ -1,6 +1,6 @@
 # S001: Program output becomes a correct screen
 
-- **Status:** Proposed · **Order:** 2 · **Depends on:** S000
+- **Status:** Confirmed · **Order:** 2 · **Depends on:** S000
 
 ## Story
 

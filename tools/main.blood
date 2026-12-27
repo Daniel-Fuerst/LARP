@@ -5,7 +5,7 @@
 namespace larp.tools
 
 /// Slowdowns up to this many thousandths count as noise. How it was measured: docs/benchmarks.md.
-priv const TOLERANCE_PERMILLE: u32 = 100
+priv const TOLERANCE_PERMILLE: u32 = 50
 
 /// Runs per side.
 priv const ROUNDS: u64 = 10
@@ -81,8 +81,9 @@ priv fn bench(root: str, reference: str) -> u8
             }
         }
     }
-    std.sys.Stdio.write_out("\nBenchmarks, `$reference` -> working tree, $ROUNDS runs each, tolerance ")?
-    std.sys.Stdio.write_out("${percent(TOLERANCE_PERMILLE.to_i64())}\n")?
+    let tolerance = percent(TOLERANCE_PERMILLE.to_i64())
+    std.sys.Stdio.write_out("\nBenchmarks, `$reference` -> working tree, ")?
+    std.sys.Stdio.write_out("$ROUNDS runs each, tolerance $tolerance\n")?
     let failed = false
     for result in compare_all(baseline, change, TOLERANCE_PERMILLE) {
         std.sys.Stdio.write_out("${report_line(result)}\n")?

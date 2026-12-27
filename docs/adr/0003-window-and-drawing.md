@@ -1,6 +1,6 @@
 # ADR 0003: Own Wayland window, drawn by the CPU
 
-- **Status:** Proposed (Wayland only: decided by the owner, 2026-12-27)
+- **Status:** Accepted 2026-12-27 (Wayland only: decided by the owner, 2026-12-27)
 - **Date:** 2026-12-27
 - **Deciders:** project owner
 
