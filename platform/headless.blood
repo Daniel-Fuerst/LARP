@@ -180,3 +180,9 @@ pub fn Exercise.rest(move e: Exercise) needs { Native } {
         Shell { terminal: terminals[i], process, watcher, unsent: [], sent: 0 }.close()
     }
 }
+
+/// Asks for the largest or the usual size, as the button in the title bar does.
+pub fn Window.show_maximized(w: Window, on: bool) needs { Wayland } {
+    send(w.toplevel, if on { TOPLEVEL_SET_MAXIMIZED } else { TOPLEVEL_UNSET_MAXIMIZED }, [])
+    let _ = Wayland.wl_display_flush(w.display)
+}

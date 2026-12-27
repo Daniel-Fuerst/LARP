@@ -32,7 +32,7 @@ waits longer than that.
 
 ## The terminal in `core`
 
-`Terminal` turns the output of a program into a screen. `Terminal.new(columns, rows)` creates it,
+`Terminal` turns the output of a program into a screen. `Terminal.with_history(columns, rows, limit)` creates it,
 `feed(bytes)` takes output in pieces of any size, and `cell`, `style_of`, `cursor`, `is_changed` and
 `is_wrapped` read the result. After drawing, `clear_changes` starts over.
 
@@ -43,7 +43,8 @@ waits longer than that.
 | `sequences/replies.blood` | Answers for the program; `app` sends them after each `feed` |
 | `sequences/dispatch.blood` | Finds the handler for a sequence |
 | `sequences/*.blood` | One small function per sequence, grouped by topic |
-| `grid.blood` | Cells of one screen: erase, insert, delete, scroll |
+| `grid.blood` | Cells of one screen and its history: erase, insert, delete, scroll |
+| `reflow.blood` | `Terminal.resize`: wraps the text anew and follows the cursor |
 | `keys.blood` | What a program receives for a key |
 | `cell.blood`, `style.blood` | A cell in 8 bytes; the table of styles that cells refer to |
 
@@ -53,15 +54,19 @@ waits longer than that.
 What to know before changing it:
 
 - **Memory is reserved once.** `feed` never allocates; tests check that. The size depends only on the size
-  of the screen.
-- **Scrolling moves row numbers, not cells.** Always find a row through `starts`.
+  of the screen and the limit of the history. The history's memory is reserved but not touched, so it takes
+  real memory only as it fills.
+- **Scrolling moves row numbers, not cells.** Always find a row through `starts`. Rows that leave the main
+  screen stay where they are in memory; only their number moves to `History`. So a history costs no
+  throughput (`bench_s007_text_with_history`).
 - **Style numbers are temporary.** When the table is full, `drop_unused_styles` gives the styles still in
-  use new numbers. It looks at the cells of both screens and at nothing else. Whatever stores cells later,
-  such as the scrollback of S007, has to be included there, and the table's size has to allow for it.
+  use new numbers. It looks at both screens and then at the history, newest rows first, until half of the
+  table is in use. Whatever stores cells elsewhere later has to be included there.
 - **Wide characters** are two cells, `is_wide` and `is_tail`. `split_at` keeps halves from staying behind;
   call it at both ends of a range before changing it.
 - **The cursor is not part of the changed rows.** Whoever draws it compares it with the last position.
-- **The size is fixed** until S006 adds resizing. Until then a resized window shows the part that fits.
+- **A gap** is the last cell of a row in which a wide character did not fit. It is no text and goes away
+  when the text is wrapped anew.
 
 ## Drawing in `render`
 

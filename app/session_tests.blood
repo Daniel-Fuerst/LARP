@@ -173,3 +173,54 @@ test "S005 typing and scrolling need no memory once the window is warm" {
         larp.platform.stop_compositor(move c)?
     }
 }
+
+test "S006 another window size reaches the program and wraps the text" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // A line of 120 characters, then the size after every change.
+        let script = "printf '%0120d\\n' 7; trap 'stty size' WINCH; while :; do sleep 0.02; done"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        assert run_for(mut s, 300).is_none()
+        let before = (s.terminal.columns(), s.terminal.rows())
+        let was_wrapped = s.terminal.is_wrapped(0)
+        s.window.show_maximized(true)
+        assert run_for(mut s, 400).is_none()
+        let large = (s.terminal.columns(), s.terminal.rows())
+        let end_of_line = s.terminal.cell(0, 119).character()
+        // The program is told the size at the start too, if it is quick enough to hear it.
+        let told = "${row_text(s.terminal, 1)} ${row_text(s.terminal, 2)}".trim()
+        s.window.show_maximized(false)
+        assert run_for(mut s, 400).is_none()
+        let after = (s.terminal.columns(), s.terminal.rows())
+        let is_wrapped = s.terminal.is_wrapped(0)
+        let layout = s.painter.layout()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        assert before == (100, 30) && was_wrapped
+        assert large.0 > 160 && large.1 > 30
+        assert end_of_line == '7'
+        assert told.ends_with("${large.1} ${large.0}")
+        assert after == before && is_wrapped
+        assert layout.columns() == 100 && layout.rows() == 30
+    }
+}
+
+test "S006 a tiny window neither crashes nor loses text" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        let s = open_test_session(c, ["sh", "-c", "echo some text; sleep 10"])?
+        assert run_for(mut s, 200).is_none()
+        let usual = s.painter.layout()
+        for (width, height) in [(1u64, 1u64), (5, 400), (400, 3), (usual.width, usual.height)] {
+            let layout = larp.render.Layout { width, height, ..usual }
+            s.painter.set_layout(layout)
+            s.terminal.resize(layout.columns(), layout.rows())
+            let missing = s.painter.find_missing(s.terminal).to_vec()
+            for glyph in missing { supply_glyph(mut s, glyph) }
+            assert s.painter.draw(s.terminal)
+        }
+        assert row_text(s.terminal, 0) == "some text"
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+    }
+}

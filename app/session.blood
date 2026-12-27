@@ -82,9 +82,11 @@ pub fn open_session(
     } catch { larp.platform.FontError { message } => fail Problem { message } }
     let padding = theme.padding
     let layout = lay_out(mut window, font.cell(), settings, padding)
-    let terminal = larp.core.Terminal.new(layout.columns(), layout.rows())
+    let terminal = larp.core.Terminal.with_history(
+        layout.columns(), layout.rows(), settings.history
+    )
     let painter = larp.render.Painter.new(layout, move theme)
-    shell.resize(size_of(layout))
+    shell.resize(size_of(layout, terminal))
     Session {
         shell, window, waiter, font, font_file, scale, settings, padding, terminal, painter
         output: Vec.filled<u8>(PORTION, 0), input: std.bytes.Bytes.new(), mask: [], bands: []
@@ -134,10 +136,11 @@ priv fn lay_out(
     }
 }
 
-priv fn size_of(l: larp.render.Layout) -> larp.platform.Size {
+/// What the program is told. The terminal can be larger than a tiny window.
+priv fn size_of(l: larp.render.Layout, t: larp.core.Terminal) -> larp.platform.Size {
     larp.platform.Size {
-        columns: l.columns(), rows: l.rows(), width: l.columns() * l.cell_width
-        height: l.rows() * l.cell_height
+        columns: t.columns(), rows: t.rows(), width: t.columns() * l.cell_width
+        height: t.rows() * l.cell_height
     }
 }
 
@@ -151,10 +154,11 @@ priv fn run_loop(mut s: Session) -> u8 needs { larp.platform.Desktop } {
 /// most `longest_wait` milliseconds. Nothing else in LARP waits. Gives the exit status at the end.
 pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
     needs { larp.platform.Desktop } {
+    let is_resized = false
     while s.window.next_event() is .Some(event) {
         match event {
             .CloseRequested | .Lost => return .Some(0)
-            .Resized => adapt_to_window(mut s)
+            .Resized => is_resized = true
             .KeyPressed { press } => {
                 s.input.clear()
                 s.terminal.encode_key(press, mut s.input)
@@ -162,6 +166,8 @@ pub fn take_turn(mut s: Session, longest_wait: i32) -> Option<u8>
             }
         }
     }
+    // Once for all events, because dragging the edge of the window brings many.
+    if is_resized { adapt_to_window(mut s) }
     s.shell.send_rest()
     let has_more = read_output(mut s)
     if s.window.can_show() { show_frame(mut s) }
@@ -199,7 +205,7 @@ priv fn read_output(mut s: Session) -> bool needs { larp.platform.Desktop } {
     }
 }
 
-/// The window has another size or scale. The text keeps its columns and rows until S006.
+/// The window has another size or scale. The text is wrapped anew and the program is told.
 priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
     if s.window.scale() != s.scale {
         s.scale = s.window.scale()
@@ -210,7 +216,11 @@ priv fn adapt_to_window(mut s: Session) needs { larp.platform.Desktop } {
             old.close()
         }
     }
-    s.painter.set_layout(lay_out(mut s.window, s.font.cell(), s.settings, s.padding))
+    let layout = lay_out(mut s.window, s.font.cell(), s.settings, s.padding)
+    if layout == s.painter.layout() { return }
+    s.painter.set_layout(layout)
+    s.terminal.resize(layout.columns(), layout.rows())
+    s.shell.resize(size_of(layout, s.terminal))
 }
 
 /// The compositor would show a frame now.

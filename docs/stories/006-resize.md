@@ -1,6 +1,6 @@
 # S006: Resizing the window reflows the text
 
-- **Status:** Confirmed · **Order:** 7 · **Depends on:** S004
+- **Status:** In review · **Order:** 7 · **Depends on:** S004
 
 ## Story
 
@@ -33,3 +33,15 @@ As a user, I want to resize the window at any time without losing or breaking te
 
 - Core: property tests with random text and sizes; no character is lost while scrollback has room.
 - Benchmark: reflow of a full scrollback.
+- App: real size changes through KWin, up to the size the program is told.
+
+## Notes
+
+- If the text filled the screen, it stays at the bottom and rows come back from the history. If there was
+  free space below it, its first row stays the first.
+- The terminal has at least 2 columns, because a wide character would be lost in one. A tiny window shows a
+  part of it.
+- Dragging a window very narrow makes many rows out of few lines. Rows beyond the limit of the history are
+  lost, as in other terminals.
+- With more than about 6,000 different styles in use (at 100x30), the oldest rows of the history become
+  plain.
