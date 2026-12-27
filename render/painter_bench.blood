@@ -5,6 +5,11 @@ priv const SCREEN: Layout = Layout {
     width: 1920, height: 1080, cell_width: 9, cell_height: 20, padding: 8
 }
 
+/// The one place in these benchmarks that calls `feed`. With more callers the compiler arranges the
+/// code of the terminal differently, which made the benchmarks of `core` up to 20 % slower.
+@inline(never)
+priv fn print_to(mut t: larp.core.Terminal, output: [u8]) { t.feed(output) }
+
 /// A screen full of text in several colours, and images for it.
 priv fn full_screen() -> (Painter, larp.core.Terminal) {
     let p = Painter.new(SCREEN, larp.core.dark_theme())
@@ -22,15 +27,15 @@ priv fn full_screen() -> (Painter, larp.core.Terminal) {
 
 priv fn feed_line(mut t: larp.core.Terminal, number: u64) {
     let colour = 31 + number % 6
-    t.feed(std.bytes.of_str("\r\n\u{1b}[${colour}m$number\u{1b}[m "))
-    for i in 0..SCREEN.columns() / 12 { t.feed(std.bytes.of_str("some words, ")) }
+    print_to(mut t, std.bytes.of_str("\r\n\u{1b}[${colour}m$number\u{1b}[m "))
+    for i in 0..SCREEN.columns() / 12 { print_to(mut t, std.bytes.of_str("some words, ")) }
 }
 
 /// One row changes, as while typing.
 pub fn bench_s003_one_row(mut b: std.perf.Bencher) -> u64 {
     let (p, t) = full_screen()
     while b.step() {
-        t.feed([13u8, 'x'])
+        print_to(mut t, [13u8, 'x'])
         let _ = p.find_missing(t)
         let _ = p.draw(t)
         t.clear_changes()
@@ -54,7 +59,7 @@ pub fn bench_s003_scroll_one_line(mut b: std.perf.Bencher) -> u64 {
     let (p, t) = full_screen()
     let line = std.bytes.of_str("\r\nanother line of text with some words in it")
     while b.step() {
-        t.feed(line)
+        print_to(mut t, line)
         let _ = p.find_missing(t)
         let _ = p.draw(t)
         t.clear_changes()
@@ -65,9 +70,9 @@ pub fn bench_s003_scroll_one_line(mut b: std.perf.Bencher) -> u64 {
 /// Everything changes, with a new colour every few characters as in highlighted source code.
 pub fn bench_s005_many_colours(mut b: std.perf.Bencher) -> u64 {
     let (p, t) = full_screen()
-    t.feed(std.bytes.of_str("\u{1b}[H"))
+    print_to(mut t, std.bytes.of_str("\u{1b}[H"))
     for i in 0..SCREEN.columns() * SCREEN.rows() / 7 {
-        t.feed(std.bytes.of_str("\u{1b}[${31 + i % 6}mwords, "))
+        print_to(mut t, std.bytes.of_str("\u{1b}[${31 + i % 6}mwords, "))
     }
     while b.step() {
         p.is_all_changed = true

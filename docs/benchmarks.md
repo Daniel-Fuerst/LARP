@@ -5,6 +5,11 @@
 A benchmark is a public function `bench_sNNN_...` next to the code it measures. It takes a
 `std.perf.Bencher` and needs no system access (`blood guide perf`). `blood bench` runs all of them.
 
+All benchmarks are compiled into one program. A new one can slow the others down without any change to LARP,
+because the compiler arranges a function differently once it has more callers. S005 saw up to 20 %. So call
+the hot functions through one shared helper marked `@inline(never)`, such as `print_to` in
+`render/painter_bench.blood`.
+
 `bench_s000_reference` does fixed work and must never change. If it differs between two versions, the
 machine was disturbed and the other results of that run deserve doubt too.
 
