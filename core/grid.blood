@@ -50,7 +50,7 @@ priv fn empty_grid(columns: u64, rows: u64, history_limit: u64) -> Grid {
 }
 
 /// The place of row `i` of the history in its lists. Row 0 is the oldest.
-@inline
+@inline(always)
 priv fn history_place(h: History, i: u64) -> u64 {
     let place = h.first + i
     if place >= h.starts.len() { place - h.starts.len() } else { place }
@@ -62,10 +62,10 @@ priv fn fill_range<T: std.Copy>(mut v: Vec<T>, from: u64, to: u64, value: T) {
     for item in mut part { item = value }
 }
 
-@inline
+@inline(always)
 priv fn cell_at(g: Grid, row: u64, column: u64) -> Cell { g.cells[g.starts[row] + column] }
 
-@inline
+@inline(always)
 priv fn set_cell(mut g: Grid, row: u64, column: u64, cell: Cell) {
     let at = g.starts[row] + column
     g.cells[at] = cell
@@ -73,7 +73,7 @@ priv fn set_cell(mut g: Grid, row: u64, column: u64, cell: Cell) {
 
 /// Removes a wide character that has one half on each side of `column`, so that changing one side
 /// never leaves half a character on the other.
-@inline
+@inline(always)
 priv fn split_at(mut g: Grid, row: u64, column: u64, blank: Cell) {
     if column == 0 || column >= g.columns { return }
     if !cell_at(g, row, column).is_tail() { return }

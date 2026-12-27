@@ -3,6 +3,7 @@
 // lists all.
 namespace larp.core
 
+@inline(never)
 priv fn run_control(mut t: Terminal, b: u8) {
     match b {
         0x08 => backspace(mut t)
@@ -15,6 +16,7 @@ priv fn run_control(mut t: Terminal, b: u8) {
     }
 }
 
+@inline(never)
 priv fn run_escape(mut t: Terminal) {
     let final = t.parser.final
     match t.parser.intermediate {
@@ -35,6 +37,7 @@ priv fn run_escape(mut t: Terminal) {
     }
 }
 
+@inline(never)
 priv fn run_csi(mut t: Terminal) {
     let p = t.parser.final
     match (t.parser.marker, t.parser.intermediate) {
@@ -49,6 +52,7 @@ priv fn run_csi(mut t: Terminal) {
     }
 }
 
+@inline(always)
 priv fn run_plain_csi(mut t: Terminal, final: u8) {
     let n = count_parameter(t)
     match final {

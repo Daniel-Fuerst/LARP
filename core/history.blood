@@ -38,7 +38,7 @@ priv fn follow_history(mut t: Terminal, added: u64) {
 }
 
 /// Where a row of the view starts in the cells of the grid.
-@inline
+@inline(always)
 priv fn view_start(t: Terminal, row: u64) -> u64 {
     if t.scrolled == 0 { return t.grid.starts[row] }
     row_start(t.grid, t.history_length() - t.scrolled + row)

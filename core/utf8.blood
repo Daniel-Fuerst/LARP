@@ -25,6 +25,7 @@ priv struct Utf8Reader {
 }
 
 /// Takes the next byte. Between characters it must be 0x80 or above.
+@inline(always)
 priv fn read_utf8(mut r: Utf8Reader, b: u8) -> Utf8Step {
     if r.missing == 0 { return start_character(mut r, b) }
     if b < r.low || b > r.high {

@@ -7,7 +7,7 @@ priv fn selects_line_drawing(final: u8, before: bool) -> bool {
     match final { '0' => true, 'B' => false, _ => before }
 }
 
-@inline
+@inline(always)
 priv fn draws_lines(c: Charsets) -> bool {
     if c.uses_g1 { c.g1_draws_lines } else { c.g0_draws_lines }
 }

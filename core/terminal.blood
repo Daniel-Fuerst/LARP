@@ -130,6 +130,9 @@ pub fn Terminal.replies(t: Terminal) -> [u8] { t.replies.view_of() }
 pub fn Terminal.clear_replies(mut t: Terminal) { t.replies.clear() }
 
 /// Takes output of a program, in pieces of any size.
+///
+/// The path from here is hot, and its functions say whether they are inlined, see docs/benchmarks.md.
+@inline(never)
 pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
     let at: u64 = 0
     loop {
@@ -147,6 +150,7 @@ pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
 // Printing
 
 /// Prints ASCII text. Whole runs of cells are filled at once.
+@inline(never)
 priv fn print_text(mut t: Terminal, text: [u8]) {
     if t.inserts || draws_lines(t.charsets) {
         for b in text { print_character(mut t, b.to_u32()) }
@@ -175,6 +179,7 @@ priv fn print_text(mut t: Terminal, text: [u8]) {
     t.last_character = text[text.len() - 1].to_u32()
 }
 
+@inline(never)
 priv fn print_character(mut t: Terminal, character: u32) {
     let c = if draws_lines(t.charsets) { line_drawing(character) } else { character }
     let width = width_of(c)
@@ -210,14 +215,14 @@ priv fn leave_gap(mut t: Terminal) {
     t.cursor.wraps_next = true
 }
 
-@inline
+@inline(always)
 priv fn width_of(c: u32) -> u64 {
     // Everything below the combining accents is one cell wide, and most output is.
     if c < 0x300 { return 1 }
     if std.text.Char.check(c) is .Some(valid) { std.text.char_width(valid) } else { 1 }
 }
 
-@inline
+@inline(always)
 priv fn wrap_if_due(mut t: Terminal) {
     if !t.cursor.wraps_next { return }
     t.cursor.wraps_next = false
@@ -229,14 +234,14 @@ priv fn wrap_if_due(mut t: Terminal) {
 
 /// Marks the row and cuts wide characters at both ends of the range that is about to be
 /// overwritten.
-@inline
+@inline(always)
 priv fn prepare_cells(mut t: Terminal, row: u64, from: u64, to: u64) {
     t.changed[row] = true
     split_at(mut t.grid, row, from, BLANK)
     split_at(mut t.grid, row, to, BLANK)
 }
 
-@inline
+@inline(always)
 priv fn advance_cursor(mut t: Terminal, n: u64) {
     t.cursor.column = t.cursor.column + n
     if t.cursor.column == t.columns {
@@ -248,6 +253,7 @@ priv fn advance_cursor(mut t: Terminal, n: u64) {
 // Helpers for the sequences
 
 /// Moves the cursor down one row, or scrolls if it is on the last row of the scroll region.
+@inline(always)
 priv fn move_down_or_scroll(mut t: Terminal) {
     if t.cursor.row + 1 == t.bottom {
         scroll_off(mut t, 1)
@@ -257,6 +263,7 @@ priv fn move_down_or_scroll(mut t: Terminal) {
 }
 
 /// Scrolls the region up. Rows that leave the main screen at its top go to the history.
+@inline(never)
 priv fn scroll_off(mut t: Terminal, count: u64) {
     if t.top > 0 {
         scroll_region_up(mut t, t.top, count)
@@ -285,6 +292,7 @@ priv fn mark_changed(mut t: Terminal, from: u64, to: u64) {
 }
 
 /// Moves the cursor inside the screen. Whatever wrap was still to come is off.
+@inline(always)
 priv fn move_cursor(mut t: Terminal, row: u64, column: u64) {
     t.cursor = Cursor {
         row: std.num.min(row, t.rows - 1), column: std.num.min(column, t.columns - 1)
@@ -293,15 +301,17 @@ priv fn move_cursor(mut t: Terminal, row: u64, column: u64) {
 }
 
 /// The first parameter as a count. Left out or zero means one.
+@inline(always)
 priv fn count_parameter(t: Terminal) -> u64 { parameter_or(t.parser, 0, 1) }
 
+@inline(always)
 priv fn set_pen(mut t: Terminal, pen: Style) {
     t.pen = pen
     t.pen_number = .None
     t.blank = .None
 }
 
-@inline
+@inline(always)
 priv fn pen_number(mut t: Terminal) -> u32 {
     if t.pen_number is .Some(number) { return number }
     let number = enter_style(mut t, t.pen)
@@ -310,6 +320,7 @@ priv fn pen_number(mut t: Terminal) -> u32 {
 }
 
 /// What erased cells look like: like xterm, they keep only the current background colour.
+@inline(always)
 priv fn blank_cell(mut t: Terminal) -> Cell {
     if t.blank is .Some(cell) { return cell }
     let number = enter_style(mut t, Style { background: t.pen.background, ..Style.plain() })
@@ -318,6 +329,7 @@ priv fn blank_cell(mut t: Terminal) -> Cell {
     cell
 }
 
+@inline(never)
 priv fn enter_style(mut t: Terminal, style: Style) -> u32 {
     if number_of(mut t.styles, style) is .Some(number) { return number }
     drop_unused_styles(mut t)

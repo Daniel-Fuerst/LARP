@@ -206,7 +206,7 @@ priv fn reflow(
 }
 
 /// Notes the new place of the marks between two columns of a row, now that its cells go there.
-@inline
+@inline(always)
 priv fn follow(
     mut found: [Mark; 4], marks: [Mark; 4], row: u64, from: u64, to: u64, out: Rows
 ) {

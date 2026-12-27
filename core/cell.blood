@@ -18,7 +18,7 @@ priv const BLANK: Cell = Cell { bits: 0x20 }
 /// text, so it goes away when the row gets longer.
 priv const GAP_CELL: Cell = Cell { bits: 0x20 | GAP }
 
-@inline
+@inline(always)
 priv fn new_cell(character: u32, style: u32) -> Cell {
     Cell { bits: character.to_u64() | (style.to_u64() << 32) }
 }
@@ -41,12 +41,12 @@ pub fn Cell.character(c: Cell) -> u32 { (c.bits & CHARACTER_BITS).to_u32() }
 pub fn Cell.style_number(c: Cell) -> u32 { (c.bits >> 32).to_u32() }
 
 /// The first cell of a character that takes two.
-@inline
+@inline(always)
 pub fn Cell.is_wide(c: Cell) -> bool { c.bits & WIDE != 0 }
 
 /// The second cell of a wide character. There is nothing to draw in it.
-@inline
+@inline(always)
 pub fn Cell.is_tail(c: Cell) -> bool { c.bits & TAIL != 0 }
 
-@inline
+@inline(always)
 priv fn is_gap(c: Cell) -> bool { c.bits & GAP != 0 }

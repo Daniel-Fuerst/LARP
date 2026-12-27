@@ -113,15 +113,18 @@ priv fn new_parser() -> Parser {
 }
 
 /// Parameter `i`, or `fallback` if it is missing or zero, as most sequences define it.
+@inline(always)
 priv fn parameter_or(p: Parser, i: u64, fallback: u64) -> u64 {
     if i < p.count && p.parameters[i] != 0 { p.parameters[i].to_u64() } else { fallback }
 }
 
+@inline(always)
 priv fn is_sub_parameter(p: Parser, i: u64) -> bool {
     i < MAX_PARAMETERS && (p.colons >> i.to_u32()) & 1 == 1
 }
 
 /// Reads from `at` up to the next thing the terminal has to act on, and moves `at` behind it.
+@inline(always)
 priv fn read_next(mut p: Parser, src: [u8], mut at: u64) -> Event {
     while at < src.len() {
         let b = src[at]
@@ -159,12 +162,14 @@ priv fn read_next(mut p: Parser, src: [u8], mut at: u64) -> Event {
 }
 
 /// The first position from `from` on that is not a printable ASCII character.
+@inline(always)
 priv fn end_of_text(src: [u8], from: u64) -> u64 {
     let at = from
     while at < src.len() && src[at] >= 0x20 && src[at] < 0x7f { at = at + 1 }
     at
 }
 
+@inline(always)
 priv fn Parser.clear(mut p: Parser) {
     p.marker = 0
     p.intermediate = 0
@@ -174,6 +179,7 @@ priv fn Parser.clear(mut p: Parser) {
 }
 
 /// Takes one byte through the table. Returns `.End` if there is nothing to act on yet.
+@inline(always)
 priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
     let entry = TRANSITIONS[p.state.to_u64() * 256 + b.to_u64()]
     p.state = entry & 15
@@ -200,6 +206,7 @@ priv fn Parser.advance(mut p: Parser, b: u8) -> Event {
     .End
 }
 
+@inline(always)
 priv fn Parser.collect_parameter(mut p: Parser, b: u8) {
     if p.count == 0 {
         p.count = 1

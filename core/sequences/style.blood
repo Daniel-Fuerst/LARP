@@ -1,6 +1,7 @@
 // Colours and text attributes (SGR).
 namespace larp.core
 
+@inline(never)
 priv fn select_style(mut t: Terminal) {
     let pen = t.pen
     if t.parser.count == 0 { pen = Style.plain() }
@@ -31,6 +32,7 @@ priv fn select_style(mut t: Terminal) {
     set_pen(mut t, pen)
 }
 
+@inline(always)
 priv fn set_colour(mut pen: Style, code: u64, colour: Colour) {
     if code == 38 {
         pen.foreground = colour
@@ -54,6 +56,7 @@ priv fn set_underline(mut pen: Style, kind: u64) {
 }
 
 /// `5:N`, `2:R:G:B` or `2:SPACE:R:G:B`. The colour space is ignored, as in xterm.
+@inline(always)
 priv fn joined_colour(p: Parser, from: u64, to: u64) -> Option<Colour> {
     let kind = parameter_or(p, from, 0)
     let count = to - from
@@ -65,6 +68,7 @@ priv fn joined_colour(p: Parser, from: u64, to: u64) -> Option<Colour> {
 
 /// `5;N` or `2;R;G;B` from `at` on, which moves behind the colour. If its form is unknown, nothing
 /// after it can be understood either.
+@inline(always)
 priv fn separate_colour(p: Parser, mut at: u64) -> Option<Colour> {
     let kind = parameter_or(p, at, 0)
     let first = at + 1
@@ -77,11 +81,13 @@ priv fn separate_colour(p: Parser, mut at: u64) -> Option<Colour> {
     if kind == 5 { palette_colour(p, first) } else { rgb_colour(p, first) }
 }
 
+@inline(always)
 priv fn palette_colour(p: Parser, at: u64) -> Option<Colour> {
     let number = p.parameters[at]
     if number > 255 { .None } else { .Some(.Palette(number.to_u8())) }
 }
 
+@inline(always)
 priv fn rgb_colour(p: Parser, at: u64) -> Option<Colour> {
     let red = p.parameters[at]
     let green = p.parameters[at + 1]
@@ -90,8 +96,10 @@ priv fn rgb_colour(p: Parser, at: u64) -> Option<Colour> {
     .Some(.Rgb { red: red.to_u8(), green: green.to_u8(), blue: blue.to_u8() })
 }
 
+@inline(always)
 priv fn palette(number: u64) -> Colour { .Palette(number.to_u8()) }
 
+@inline(always)
 priv fn apply_code(mut pen: Style, code: u64) {
     if code >= 30 && code <= 37 {
         pen.foreground = palette(code - 30)
