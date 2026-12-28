@@ -1,0 +1,26 @@
+cursor 5 10 visible, main screen
+|bash-5.3$ ls --color=always; tput colors; tput setaf 208; echo orange; tput sgr0
+|a.py
+|256
+|orange
+|bash-5.3$ nvim --clean -n a.py
+|bash-5.3$
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+3 0-5 text 208

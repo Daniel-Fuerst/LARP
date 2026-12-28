@@ -1,0 +1,26 @@
+cursor 23 4 visible, alternate screen
+|# line 1 一二
+|# line 2 一二
+|# line 3 一二
+|# line 4 一二
+|# line 5 一二
+|# line 6 一二
+|# line 7 一二
+|# line 8 一二
+|# line 9 一二
+|# line 10 一二
+|# line 11 一二
+|# line 12 一二
+|# line 13 一二
+|# line 14 一二
+|# line 15 一二
+|# line 16 一二
+|# line 17 一二
+|# line 18 一二
+|# line 19 一二
+|# line 20 一二
+|# line 21 一二
+|# line 22 一二
+|# line 23 一二
+|a.py
+23 0-3 inverse

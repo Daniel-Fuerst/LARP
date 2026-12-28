@@ -1,0 +1,5 @@
+ls --color=always; tput colors; tput setaf 208; echo orange; tput sgr0 [A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[K0
+[?2004la.py
+256
+[38;5;208morange
+(B[m[?2004hbash-5.3$ 

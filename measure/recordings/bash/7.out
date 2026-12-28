@@ -1,0 +1,6 @@
+ls --color=always -1; printf '\e[7minverse\e[0m \e[38;2;200;100;50mrgb\e[0m\n' [A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[K'
+[?2004lapple
+apricot
+'wide 一二'
+[7minverse[0m [38;2;200;100;50mrgb[0m
+[?2004h[32m$[0m 

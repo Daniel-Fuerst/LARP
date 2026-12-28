@@ -1,0 +1,3 @@
+sed -i 's/.$/changed &/' f; clear; git diff
+[?2004lbash: qsed: command not found
+[H[2J[3J[?2004h$ 

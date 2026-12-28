@@ -1,0 +1,36 @@
+cursor 23 2 visible, main screen
+|commit 16691450b58772465a3c7eade4d68a4f7886ba89 (HEAD -> main)
+|Merge: 537c87e f14377c
+|Author: Author <author@example.org>
+|Date:   Thu Jan 1 00:00:00 2026 +0000
+|
+|    Merge branch 'side'
+|
+|commit 537c87e6a756d423b174fd6ec0687cd2fb5b5348
+|Author: Author <author@example.org>
+|Date:   Thu Jan 1 00:00:00 2026 +0000
+|
+|    On main
+|
+| g | 5 +++++
+| 1 file changed, 5 insertions(+)
+|
+|commit f14377c391924866ed20d1d7740f949529d878c5 (side)
+|Author: Author <author@example.org>
+|Date:   Thu Jan 1 00:00:00 2026 +0000
+|
+|    On the side
+|
+| f | 1 +
+|$
+0 0-48 text 3
+0 49-52 text 6 bold
+0 53-56 text 3
+0 57-60 text 2 bold
+0 61-61 text 3
+7 0-46 text 3
+13 7-11 text 2
+16 0-48 text 3
+16 49-52 text 2 bold
+16 53-53 text 3
+22 7-7 text 2

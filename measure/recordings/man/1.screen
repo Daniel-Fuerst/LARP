@@ -1,0 +1,36 @@
+cursor 23 56 visible, alternate screen
+|     file5  Number 5.
+|
+|     file6  Number 6.
+|
+|     file7  Number 7.
+|
+|     file8  Number 8.
+|
+|     file9  Number 9.
+|
+|     file10
+|            Number 10.
+|
+|     file11
+|            Number 11.
+|
+|     file12
+|            Number 12.
+|
+|     file13
+|            Number 13.
+|
+|     file14
+| Manual page e.1 line 24 (press h for help or q to quit)
+0 5-9 underlined
+2 5-9 underlined
+4 5-9 underlined
+6 5-9 underlined
+8 5-9 underlined
+10 5-10 underlined
+13 5-10 underlined
+16 5-10 underlined
+19 5-10 underlined
+22 5-10 underlined
+23 0-55 inverse

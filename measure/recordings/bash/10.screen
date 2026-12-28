@@ -1,0 +1,35 @@
+cursor 21 2 visible, main screen
+|$ echo one two three
+|one two three
+|$ echo right ong
+|right ong
+|$ echo one two three^C
+|$ ls ap
+|apple    apricot
+|$ ls apricot
+|apricot
+|$ ls --color=always -1; printf '\e[7minverse\e[0m
+|\e[38;2;200;100;50mrgb\e[0m\n'
+|apple
+|apricot
+|'wide 一二'
+|inverse rgb
+|$ echo changed a line that is much longer than the
+| window is wide, so that it goes over the edge and
+| is edited there end
+|changed a line that is much longer than the window
+| is wide, so that it goes over the edge and is edi
+|ted there end
+|$
+|
+|
+0 0-0 text 2
+2 0-0 text 2
+4 0-0 text 2
+5 0-0 text 2
+7 0-0 text 2
+9 0-0 text 2
+14 0-6 inverse
+14 8-10 text 200/100/50
+15 0-0 text 2
+21 0-0 text 2

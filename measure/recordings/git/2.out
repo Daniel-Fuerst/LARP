@@ -1,0 +1,8 @@
+git log --graph --oneline --decorate --all
+[?2004l[?1h=*   [33m1669145[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m Merge branch 'side'[m
+[31m|[m[32m\[m  [m
+[31m|[m * [33mf14377c[m[33m ([m[1;32mside[m[33m)[m On the side[m
+* [32m|[m [33m537c87e[m On main[m
+[32m|[m[32m/[m  [m
+* [33m8b9c424[m First 一二[m
+[K[?1l>[?2004h$ 

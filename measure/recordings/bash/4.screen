@@ -1,0 +1,29 @@
+cursor 5 2 visible, main screen
+|$ echo one two three
+|one two three
+|$ echo right ong
+|right ong
+|$ echo one two three^C
+|$
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+0 0-0 text 2
+2 0-0 text 2
+4 0-0 text 2
+5 0-0 text 2

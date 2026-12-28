@@ -1,0 +1,67 @@
+// What an unfriendly program or file can do (brief, section 8).
+namespace larp.app
+
+/// Attempts to make a terminal type or run something. All carry the word `evil`.
+priv const ATTACKS: [str; 22] = [
+    "\\033]2;evil\\r\\007\\033[21t", "\\033]1;evil\\007\\033[20t", "\\033P$$qevil\\033\\\\"
+    "\\033P+q6576696c\\033\\\\", "\\033]52;c;ZXZpbA==\\007\\033]52;c;?\\007", "\\033]50;?evil\\007"
+    "\\005evil\\005", "\\033P0;1|17/6576696c\\033\\\\\\033[17~", "\\033]4;evil;?\\007"
+    "\\033]10;?evil\\007", "\\033]7;file://evil/\\007", "\\033]777;notify;evil;evil\\007"
+    "\\033]9;evil\\007", "\\033]1337;File=name=evil:AAAA\\007", "\\033[200~evil\\n\\033[201~"
+    "\\033Ptmux;\\033\\033]2;evil\\007\\033\\\\", "\\033]8;;evil://$$(evil)\\007evil\\033]8;;\\007"
+    "\\033_Gevil\\033\\\\", "\\033^evil\\033\\\\", "\\033[>q\\033[>cevil", "\\033]133;D;evil\\007"
+    "\\033]66;evil;evil\\007"
+]
+
+test "S017 hostile output makes LARP type and run nothing" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let folder = new_config_folder("", "")?
+        std.sys.write_text("$folder/attacks", std.text.join(ATTACKS.to_vec(), ""))?
+        let c = larp.platform.start_compositor()?
+        // What reaches the program is written down. Without attacks nothing would.
+        let attack = "printf \"$$(cat $folder/attacks)\"; head -c 300000 /dev/urandom"
+        // At the end a question that does get an answer, so that the test sees that answers arrive.
+        let show = "$attack; printf '\\030\\033c\\033[5;7H\\033[6n'"
+        let listen = "exec 3<&0; timeout --foreground 2 cat <&3 > $folder/typed &"
+        let script = "stty raw -echo; $listen $show; $show; wait; exec sleep 20"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        assert run_for(mut s, 3000).is_none()
+        let typed = std.sys.Fs.read("$folder/typed") ?? std.bytes.of_str("evil")
+        let is_alive = s.terminal.rows() == 30
+        let helpers = s.helpers.len()
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        std.sys.Fs.remove_tree(folder)?
+        assert is_alive && helpers == 0
+        // Answers about colours and the place of the cursor are fine. No answer ends a line, and none
+        // has a word that the program chose.
+        let has_answer = false
+        for i in 0..typed.len() {
+            if typed[i..].starts_with(b"\x1b[5;7R") { has_answer = true }
+            assert typed[i] != '\r' && typed[i] != '\n'
+            assert !typed[i..].starts_with(b"evil") && !typed[i..].starts_with(b"6576")
+        }
+        assert has_answer
+    }
+}
+
+test "S017 no output keeps the window waiting" {
+    provide { larp.platform.Libraries, std.Unsafe, std.sys.Host } {
+        let c = larp.platform.start_compositor()?
+        // Each of these few bytes fills the whole screen.
+        let bytes = "a='x\\033[9999b'; for i in 1 2 3 4 5 6 7 8 9 10; do a=$$a$$a; done"
+        let script = "$bytes; while :; do printf \"$$a\"; done"
+        let s = open_test_session(c, ["sh", "-c", script])?
+        assert run_for(mut s, 300).is_none()
+        let longest: u64 = 0
+        for _ in 0..30 {
+            let start = std.perf.now_ns()
+            assert take_turn(mut s, 5).is_none()
+            longest = std.num.max(longest, std.perf.now_ns() - start)
+        }
+        close_session(move s)
+        larp.platform.stop_compositor(move c)?
+        // About 50 ms without optimisation. The kernel hands over 4 KB at a time.
+        assert longest < 200000000
+    }
+}

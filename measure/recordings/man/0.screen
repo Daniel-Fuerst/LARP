@@ -1,0 +1,40 @@
+cursor 23 55 visible, alternate screen
+|EXAMPLE(1)                  General Commands Manual                  EXAMPLE(1)
+|
+|NAME
+|     example - a page for tests
+|
+|SYNOPSIS
+|     example [-a] [file ...]
+|
+|DESCRIPTION
+|     Words  that  fill  several  lines  of the page, so that the text has to be
+|     wrapped by the program that formats it.
+|
+|     -a     All of them.
+|
+|FILES
+|     file1  Number 1.
+|
+|     file2  Number 2.
+|
+|     file3  Number 3.
+|
+|     file4  Number 4.
+|
+| Manual page e.1 line 1 (press h for help or q to quit)
+0 0-6 underlined
+0 69-75 underlined
+2 0-3 bold
+5 0-7 bold
+6 5-12 bold
+6 14-15 bold
+6 19-22 underlined
+8 0-10 bold
+12 5-11 bold
+14 0-4 bold
+15 5-9 underlined
+17 5-9 underlined
+19 5-9 underlined
+21 5-9 underlined
+23 0-54 inverse

@@ -1,0 +1,25 @@
+before
+[?1049h[22;0;0t[24;1H[?1h=[4mEXAMPLE[24m(1)                  General Commands Manual                  [4mEXAMPLE[24m(1)[m
+[m
+[1mNAME[0m[m
+     example - a page for tests[m
+[m
+[1mSYNOPSIS[0m[m
+     [1mexample [22m[[1m-a[22m] [[4mfile[24m ...][m
+[m
+[1mDESCRIPTION[0m[m
+     Words  that  fill  several  lines  of the page, so that the text has to be[m
+     wrapped by the program that formats it.[m
+[m
+     [1m-a     [22mAll of them.[m
+[m
+[1mFILES[0m[m
+     [4mfile1[24m  Number 1.[m
+[m
+     [4mfile2[24m  Number 2.[m
+[m
+     [4mfile3[24m  Number 3.[m
+[m
+     [4mfile4[24m  Number 4.[m
+[m
+[7m Manual page e.1 line 1 (press h for help or q to quit)[27m[K

@@ -1,0 +1,15 @@
+# Paging, searching, going back, long lines, resizing and leaving.
+run cd $(mktemp -d) && for i in $(seq 200); do echo "$i: some words, and wide 一二 ones"; done > f && echo "a very long line $(seq -s ' ' 100)" >> f && printf 'before\n' && env -i PATH=/usr/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 HOME=$PWD LESSHISTFILE=- less f; printf 'after'; sleep 9
+keys  
+keys jjj
+keys kk
+keys /wide\r
+keys n
+keys G
+keys b
+size 60 15
+size 80 24
+keys g
+keys h
+keys q
+keys q

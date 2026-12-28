@@ -1,0 +1,11 @@
+# What programs get over SSH: only TERM, and another terminal in between.
+run cd $(mktemp -d) && for i in $(seq 60); do echo "# line $i 一二"; done > a.py && exec env -i PATH=/usr/bin TERM=xterm-256color LANG=C.UTF-8 HOME=$PWD XDG_STATE_HOME=$PWD LESSHISTFILE=- PS1='$ ' INPUTRC=/dev/null SHELL=/bin/sh script -q -e -c 'bash --norc --noprofile' /dev/null
+keys ls --color=always; tput colors; tput setaf 208; echo orange; tput sgr0\r
+keys nvim --clean -n a.py\r
+keys \eOB\eOB\e[6~
+keys \e[1;5C\eOF
+keys :q!\r
+keys less a.py\r
+keys \e[6~\eOA
+keys q
+keys exit\r

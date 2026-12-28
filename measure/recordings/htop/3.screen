@@ -1,0 +1,157 @@
+cursor 23 79 hidden, alternate screen
+|
+|    0[0.0%]   3[0.0%]  6[0.0%]  9[0.0%]  10[0.0%]  13[0.0%]  16[0.0%] 19[0.0%]
+|    1[0.0%]   4[0.0%]  7[0.0%]           11[0.0%]  14[0.0%]  17[0.0%]
+|    2[0.0%]   5[0.0%]  8[0.0%]           12[0.0%]  15[0.0%]  18[0.0%]
+|  Mem[|||||||||||||||||||||10.3G/31.1G] Tasks: 1, 0 thr, 0 kthr; 6 running
+|  Swp[|||||||||            7.09G/31.1G] Load average: 2.03 3.37 3.50
+|                                        Uptime: 15:28:13
+|
+|  [Main] [I/O]
+|  PID USER       PRI  NI  VIRT   RES  PRIV S  CPU%▽MEM%   TIME+  Command
+|    1 root        16  -4 10596  4396   680 R   N/A  0.0  0:00.00 htop -d 100
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|F1Help  F2Setup F3SearchF4FilterF5Tree  F6SortByF7Nice -F8Nice +F9Kill  F10Quit
+1 2-4 text 6
+1 5-5 bold
+1 6-9 text 8 bold
+1 10-10 bold
+1 12-14 text 6
+1 15-15 bold
+1 16-19 text 8 bold
+1 20-20 bold
+1 21-23 text 6
+1 24-24 bold
+1 25-28 text 8 bold
+1 29-29 bold
+1 30-32 text 6
+1 33-33 bold
+1 34-37 text 8 bold
+1 38-38 bold
+1 40-42 text 6
+1 43-43 bold
+1 44-47 text 8 bold
+1 48-48 bold
+1 50-52 text 6
+1 53-53 bold
+1 54-57 text 8 bold
+1 58-58 bold
+1 60-62 text 6
+1 63-63 bold
+1 64-67 text 8 bold
+1 68-68 bold
+1 69-71 text 6
+1 72-72 bold
+1 73-76 text 8 bold
+1 77-77 bold
+2 2-4 text 6
+2 5-5 bold
+2 6-9 text 8 bold
+2 10-10 bold
+2 12-14 text 6
+2 15-15 bold
+2 16-19 text 8 bold
+2 20-20 bold
+2 21-23 text 6
+2 24-24 bold
+2 25-28 text 8 bold
+2 29-29 bold
+2 40-42 text 6
+2 43-43 bold
+2 44-47 text 8 bold
+2 48-48 bold
+2 50-52 text 6
+2 53-53 bold
+2 54-57 text 8 bold
+2 58-58 bold
+2 60-62 text 6
+2 63-63 bold
+2 64-67 text 8 bold
+2 68-68 bold
+3 2-4 text 6
+3 5-5 bold
+3 6-9 text 8 bold
+3 10-10 bold
+3 12-14 text 6
+3 15-15 bold
+3 16-19 text 8 bold
+3 20-20 bold
+3 21-23 text 6
+3 24-24 bold
+3 25-28 text 8 bold
+3 29-29 bold
+3 40-42 text 6
+3 43-43 bold
+3 44-47 text 8 bold
+3 48-48 bold
+3 50-52 text 6
+3 53-53 bold
+3 54-57 text 8 bold
+3 58-58 bold
+3 60-62 text 6
+3 63-63 bold
+3 64-67 text 8 bold
+3 68-68 bold
+4 2-4 text 6
+4 5-5 bold
+4 6-16 text 2
+4 17-17 text 5
+4 18-18 text 4 bold
+4 19-27 text 3
+4 28-37 text 8 bold
+4 38-38 bold
+4 40-46 text 6
+4 47-47 text 6 bold
+4 48-49 text 6
+4 50-50 text 2 bold
+4 51-54 text 6
+4 55-62 text 8 bold
+4 63-64 text 6
+4 65-65 text 2 bold
+4 66-73 text 6
+5 2-4 text 6
+5 5-5 bold
+5 6-13 text 1
+5 14-14 text 3
+5 15-37 text 8 bold
+5 38-38 bold
+5 40-53 text 6
+5 54-58 bold
+5 59-63 text 6 bold
+5 64-68 text 6
+6 40-47 text 6
+6 48-55 text 6 bold
+8 2-2 text 2 on 2
+8 3-6 text 0 on 2
+8 7-7 text 2 on 2
+8 9-9 text 4 on 4
+8 10-12 text 0 on 4
+8 13-13 text 4 on 4
+9 0-44 text 0 on 2
+9 45-50 text 0 on 6
+9 51-71 text 0 on 2
+9 72-79 on 2
+10 0-75 text 0 on 6
+10 76-79 on 6
+23 2-7 text 0 on 6
+23 10-15 text 0 on 6
+23 18-23 text 0 on 6
+23 26-31 text 0 on 6
+23 34-39 text 0 on 6
+23 42-47 text 0 on 6
+23 50-55 text 0 on 6
+23 58-63 text 0 on 6
+23 66-71 text 0 on 6
+23 75-78 text 0 on 6
+23 79-79 on 6

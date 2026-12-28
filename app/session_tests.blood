@@ -488,8 +488,12 @@ test "S014 thousands of new characters never hold up a turn and all appear" {
             // It waits for 1 ms at most, so the rest is work.
             assert take_turn(mut s, 1).is_none()
             longest = std.num.max(longest, std.perf.now_ns() - before)
-            // The first frames only show empty places.
-            is_seen = s.frames > 5 && !s.has_glyphs_left && s.painter.postponed_count() == 0
+            // The first frames only show empty places, and the last character has to be there.
+            let at = s.terminal.cursor()
+            let is_printed = at.column >= 2
+                && s.terminal.cell(at.row, at.column - 2).character() == 0x1f600
+            is_seen = is_printed && s.frames > 5 && !s.has_glyphs_left
+                && s.painter.postponed_count() == 0
             if is_seen { break }
         }
         let frames = s.frames

@@ -1,0 +1,41 @@
+cursor 23 45 visible, alternate screen
+|
+|                   SUMMARY OF LESS COMMANDS
+|
+|      Commands marked with * may be preceded by a number, N.
+|      Notes in parentheses indicate the behavior if N is given.
+|      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+|
+|  h  H                 Display this help.
+|  q  :q  Q  :Q  ZZ     Exit.
+| ---------------------------------------------------------------------------
+|
+|                           MOVING
+|
+|  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+|  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+|  J                 *  Forward  one line, but don't stop at end-of-file.
+|  K  Y              *  Backward one line, but don't stop at beginning-of-file.
+|  ESC-j             *  Forward  one file line (or N file lines).
+|  ESC-k             *  Backward one file line (or N file lines).
+|  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+|  b  ^B  ESC-v      *  Backward one window (or N lines).
+|  z                 *  Forward  one window (and set window to N).
+|  w                 *  Backward one window (and set window to N).
+|HELP -- Press RETURN for more, or q when done
+1 19-25 bold
+1 27-28 bold
+1 30-33 bold
+1 35-42 bold
+3 58-58 underlined
+4 52-52 underlined
+11 27-32 bold
+13 47-47 underlined
+14 47-47 underlined
+17 50-50 underlined
+18 50-50 underlined
+19 47-47 underlined
+20 47-47 underlined
+21 62-62 underlined
+22 62-62 underlined
+23 0-44 inverse

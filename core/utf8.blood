@@ -76,3 +76,10 @@ priv fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
     }
     out.push_byte((0x80 | (c & 0x3f)).to_u8())
 }
+
+/// One character as text, for example to compare a screen in a test.
+pub fn character_text(c: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    push_utf8(mut out, c)
+    out.to_str() ?? ""
+}

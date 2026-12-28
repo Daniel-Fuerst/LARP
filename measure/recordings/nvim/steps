@@ -1,0 +1,16 @@
+# Opening, moving, inserting, searching, a second window, scrolling, resizing and leaving.
+run cd $(mktemp -d) && for i in $(seq 60); do echo "# line $i"; echo "def f$i(x): return 'text 一二 é' + str($i)"; done > a.py && export HOME=$PWD && printf 'before\nprompt> ' && env -i PATH=/usr/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 HOME=$PWD XDG_STATE_HOME=$PWD nvim --clean -n a.py; printf 'after'; sleep 9
+keys :set number mouse= termguicolors\r
+keys 5Gonew text \e
+keys $a more wide 三\e
+keys /str(4\r
+keys ^F^F
+keys ggdd3yyP
+keys :split\r
+keys ^E^E^E
+size 100 30
+size 60 20
+keys :only\r
+keys vjj
+keys \e
+keys :q!\r

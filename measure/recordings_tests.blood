@@ -1,0 +1,41 @@
+namespace larp.measure
+
+priv const RECORDINGS: str = "measure/recordings"
+
+test "S017 recorded programs give the stored screens" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for entry in std.sys.Fs.list(RECORDINGS)? {
+            let folder = "$RECORDINGS/${entry.name}"
+            let steps = read_steps(std.sys.Fs.read_text("$folder/steps")?)
+            // All at once, and in pieces that cut sequences and characters apart.
+            for piece in [100000u64, 7, 1] {
+                let t = larp.core.Terminal.with_history(RECORDED_COLUMNS, RECORDED_ROWS, 1000)
+                for i in 0..steps.len() {
+                    if steps[i] is .Resize { columns, rows } { t.resize(columns, rows) }
+                    let output = std.sys.Fs.read("$folder/$i.out")?
+                    let from: u64 = 0
+                    while from < output.len() {
+                        let to = std.num.min(from + piece, output.len())
+                        t.feed(output[from..to])
+                        from = to
+                    }
+                    let expected = std.sys.Fs.read_text("$folder/$i.screen")?
+                    if describe_screen(t) != expected {
+                        std.r#test.fail_msg("$folder, step $i:\n${describe_screen(t)}")
+                    }
+                }
+            }
+            count = count + 1
+        }
+        assert count >= 6
+    }
+}
+
+test "S017 the steps of a recording are read" {
+    let steps = read_steps("# words\nrun ls -l\nkeys a^C\\e[A\\r\\\\\nsize 100 30\n")
+    assert steps.len() == 3
+    assert steps[0] is .Run { command } && command == "ls -l"
+    assert steps[1] is .Keys { bytes } && bytes.view_of() == b"a\x03\x1b[A\r\\"
+    assert steps[2] is .Resize { columns, rows } && columns == 100 && rows == 30
+}

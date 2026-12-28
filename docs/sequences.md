@@ -151,7 +151,8 @@ Ctrl.
 ## Known gaps
 
 - xterm was not available for a direct comparison. The expected results come from knowledge of its
-  behaviour, not from running it. S017 checks against `vttest`.
+  behaviour, not from running it. `vttest` was not available either. [S017](stories/017-compatibility-gate.md)
+  says what was checked instead.
 - Other questions, such as `CSI > c`, get no answer, see [unrefined.md](stories/unrefined.md).
 - Characters without width, such as combining accents, join the character before the cursor. So do skin
   tones, the second letter of a flag, and an emoji after a joiner (S014). Without a character before the

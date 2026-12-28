@@ -1,0 +1,25 @@
+[K...skipping...
+
+                   [1mSUMMARY(B[m [1mOF(B[m [1mLESS(B[m [1mCOMMANDS(B[m
+
+      Commands marked with * may be preceded by a number, [4mN[24m.
+      Notes in parentheses indicate the behavior if [4mN[24m is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           [1mMOVING(B[m
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or [4mN[24m lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or [4mN[24m lines).
+  J                 *  Forward  one line, but don't stop at end-of-file.
+  K  Y              *  Backward one line, but don't stop at beginning-of-file.
+  ESC-j             *  Forward  one file line (or [4mN[24m file lines).
+  ESC-k             *  Backward one file line (or [4mN[24m file lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or [4mN[24m lines).
+  b  ^B  ESC-v      *  Backward one window (or [4mN[24m lines).
+  z                 *  Forward  one window (and set window to [4mN[24m).
+  w                 *  Backward one window (and set window to [4mN[24m).
+[7mHELP -- Press RETURN for more, or q when done[27m[K

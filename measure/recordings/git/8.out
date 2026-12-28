@@ -1,0 +1,25 @@
+git log --stat
+[?2004l[?1h=[33mcommit 16691450b58772465a3c7eade4d68a4f7886ba89[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m[m
+Merge: 537c87e f14377c[m
+Author: Author <author@example.org>[m
+Date:   Thu Jan 1 00:00:00 2026 +0000[m
+[m
+    Merge branch 'side'[m
+[m
+[33mcommit 537c87e6a756d423b174fd6ec0687cd2fb5b5348[m[m
+Author: Author <author@example.org>[m
+Date:   Thu Jan 1 00:00:00 2026 +0000[m
+[m
+    On main[m
+[m
+ g | 5 [32m+++++[m[m
+ 1 file changed, 5 insertions(+)[m
+[m
+[33mcommit f14377c391924866ed20d1d7740f949529d878c5[m[33m ([m[1;32mside[m[33m)[m[m
+Author: Author <author@example.org>[m
+Date:   Thu Jan 1 00:00:00 2026 +0000[m
+[m
+    On the side[m
+[m
+ f | 1 [32m+[m[m
+:[K

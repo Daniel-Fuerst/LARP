@@ -1,0 +1,7 @@
+# Bold and underlined text in the pager, searching and leaving.
+run cd $(mktemp -d) && printf '.TH EXAMPLE 1 2026-01-01\n.SH NAME\nexample \\- a page for tests\n.SH SYNOPSIS\n.B example\n[\\fB\\-a\\fR] [\\fIfile\\fR ...]\n.SH DESCRIPTION\nWords that fill several lines of the page, so that the text has to be wrapped by the program that formats it.\n.TP\n\\fB\\-a\\fR\nAll of them.\n.SH FILES\n' > e.1 && for i in $(seq 30); do printf '.TP\n\\fIfile%s\\fR\nNumber %s.\n' $i $i; done >> e.1 && printf 'before\n' && env -i PATH=/usr/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 HOME=$PWD LESSHISTFILE=- man -l e.1; printf 'after'; sleep 9
+keys  
+keys ?file1\r
+keys g
+size 60 24
+keys q

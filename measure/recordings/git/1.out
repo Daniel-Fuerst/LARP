@@ -1,0 +1,2 @@
+git init -q -b main . && seq 40 > f && git add f && git commit -qm 'First 一二' && git checkout -qb side && echo x >> f && git commit -qam 'On the side' && git checkout -q main && seq 5 > g && git add g && git commit -qm 'On main' && git merge -q --no-edit side; clear
+[?2004l[H[2J[3J[?2004h$ 

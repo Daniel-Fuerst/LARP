@@ -1,0 +1,11 @@
+# Colours, bars, line drawing and dialogs. In a name space of its own, so that it shows only itself.
+run cd $(mktemp -d) && printf 'before\n' && unshare --user --map-root-user --pid --fork --mount-proc env -i PATH=/usr/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 HOME=$PWD htop -d 100; printf 'after'; sleep 9
+keys \eOR
+keys htop
+keys \e
+keys \eOQ
+keys \e
+keys t
+size 100 20
+size 80 24
+keys q

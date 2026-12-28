@@ -1,0 +1,48 @@
+cursor 23 1 visible, alternate screen
+|1: some words, and wide 一二 ones
+|2: some words, and wide 一二 ones
+|3: some words, and wide 一二 ones
+|4: some words, and wide 一二 ones
+|5: some words, and wide 一二 ones
+|6: some words, and wide 一二 ones
+|7: some words, and wide 一二 ones
+|8: some words, and wide 一二 ones
+|9: some words, and wide 一二 ones
+|10: some words, and wide 一二 ones
+|11: some words, and wide 一二 ones
+|12: some words, and wide 一二 ones
+|13: some words, and wide 一二 ones
+|14: some words, and wide 一二 ones
+|15: some words, and wide 一二 ones
+|16: some words, and wide 一二 ones
+|17: some words, and wide 一二 ones
+|18: some words, and wide 一二 ones
+|19: some words, and wide 一二 ones
+|20: some words, and wide 一二 ones
+|21: some words, and wide 一二 ones
+|22: some words, and wide 一二 ones
+|23: some words, and wide 一二 ones
+|:
+0 19-22 inverse
+1 19-22 inverse
+2 19-22 inverse
+3 19-22 inverse
+4 19-22 inverse
+5 19-22 inverse
+6 19-22 inverse
+7 19-22 inverse
+8 19-22 inverse
+9 20-23 inverse
+10 20-23 inverse
+11 20-23 inverse
+12 20-23 inverse
+13 20-23 inverse
+14 20-23 inverse
+15 20-23 inverse
+16 20-23 inverse
+17 20-23 inverse
+18 20-23 inverse
+19 20-23 inverse
+20 20-23 inverse
+21 20-23 inverse
+22 20-23 inverse

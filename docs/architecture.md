@@ -12,7 +12,7 @@ One workspace with the four layers (ADR 0002) and one package that measures them
 | `render/` | `larp.render` | the painter: screen to pixels | `core` |
 | `platform/` | `larp.platform` | pseudo-terminal and shell, window, keyboard, fonts, waiting, standard output | `core`, the system |
 | `app/` | `larp.app` | `main`, options, the event loop, layer check | all three, the system only through `platform` |
-| `measure/` | `larp.measure` | budgets and timings that need the real system; not part of LARP | all of them |
+| `measure/` | `larp.measure` | budgets and timings that need the real system, and recorded sessions of real programs (S017); not part of LARP | all of them |
 
 `main` reads the command line and opens a session in `app/session.blood`.
 

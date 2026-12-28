@@ -1,0 +1,18 @@
+# Editing, history, completion, a line longer than the window, clearing and a program in between.
+run cd $(mktemp -d) && touch apple apricot 'wide 一二' && exec env -i PATH=/usr/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 HOME=$PWD PS1='\[\e[32m\]$\[\e[0m\] ' INPUTRC=/dev/null bash --norc --noprofile
+keys echo one two three\r
+keys echo wrong\e[D\e[D\e[D^Wright \r
+keys \e[A\e[A
+keys ^C
+keys ls ap\t\t
+keys r\t\r
+keys ls --color=always -1; printf '\\e[7minverse\\e[0m \\e[38;2;200;100;50mrgb\\e[0m\\n'\r
+keys echo a line that is much longer than the window is wide, so that it goes over the edge and is edited there
+keys ^A\e[C\e[C\e[C\e[C\e[Cchanged ^E end\r
+size 50 24
+size 80 24
+keys ^R thr
+keys \r
+keys seq 30\r
+keys ^Lecho clean\r
+keys exit\r

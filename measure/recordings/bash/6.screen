@@ -1,0 +1,31 @@
+cursor 9 2 visible, main screen
+|$ echo one two three
+|one two three
+|$ echo right ong
+|right ong
+|$ echo one two three^C
+|$ ls ap
+|apple    apricot
+|$ ls apricot
+|apricot
+|$
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+0 0-0 text 2
+2 0-0 text 2
+4 0-0 text 2
+5 0-0 text 2
+7 0-0 text 2
+9 0-0 text 2

@@ -1,0 +1,178 @@
+// Recorded sessions of real programs (S017). `record` runs a program on a terminal of `core` and
+// keeps its output, step by step, and the screen after each step. The tests replay the output and
+// compare the screens, so they need none of the programs.
+//
+// A folder in `measure/recordings` has a file `steps` with one step per line:
+//   run COMMAND          for `sh -c`, always the first one
+//   keys KEYS            typed into the program; \e, \r, \t, \\ and ^C for control characters
+//   size COLUMNS ROWS    another size of the window
+// Step number N leaves `N.out` and `N.screen`.
+namespace larp.measure
+
+priv enum Step {
+    Run { command: str }
+    Keys { bytes: std.bytes.Bytes }
+    Resize { columns: u64, rows: u64 }
+}
+
+priv const RECORDED_COLUMNS: u64 = 80
+priv const RECORDED_ROWS: u64 = 24
+/// A step is over once the program was silent for this long, in nanoseconds, or after the limit.
+priv const SILENCE: u64 = 500000000
+priv const STEP_LIMIT: u64 = 5000000000
+
+priv fn read_steps(text: str) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let word = line.split(" ")[0].clone()
+        let rest = if line.len() > word.len() { line[word.len() + 1..].clone() } else { "" }
+        if word == "run" { steps.push(.Run { command: rest.clone() }) }
+        if word == "keys" { steps.push(.Keys { bytes: typed_bytes(rest) }) }
+        if word == "size" {
+            let numbers = rest.split(" ")
+            let columns = std.text.parse_u64(numbers[0]) ?? RECORDED_COLUMNS
+            let rows = std.text.parse_u64(numbers[numbers.len() - 1]) ?? RECORDED_ROWS
+            steps.push(.Resize { columns, rows })
+        }
+    }
+    steps
+}
+
+priv fn typed_bytes(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        let next = if i + 1 < text.len() { text.byte(i + 1) } else { 0 }
+        if (b != '\\' && b != '^') || next == 0 {
+            out.push_byte(b)
+            i = i + 1
+            continue
+        }
+        out.push_byte(if b == '^' { next & 0x1f } else {
+            match next {
+                'e' => 0x1b
+                'r' => 0x0d
+                't' => 0x09
+                _ => next
+            }
+        })
+        i = i + 2
+    }
+    out
+}
+
+/// Runs the steps of a folder and writes what came of them.
+priv fn record(folder: str) needs { larp.platform.Desktop }
+    fails { std.sys.IoError, std.Malformed, larp.platform.StartError } {
+    let steps = read_steps(std.sys.Fs.read_text("$folder/steps")?)
+    let t = larp.core.Terminal.with_history(RECORDED_COLUMNS, RECORDED_ROWS, 1000)
+    let command = match steps[0] {
+        .Run { command } => command.clone()
+        _ => "true"
+    }
+    let shell = larp.platform.start_command(["sh", "-c", command], size_for(t))?
+    defer larp.platform.Shell.close(move shell)
+    for i in 0..steps.len() {
+        match steps[i] {
+            .Run { .. } => {}
+            .Keys { bytes } => { let _ = shell.send(bytes) }
+            .Resize { columns, rows } => {
+                t.resize(columns, rows)
+                shell.resize(size_for(t))
+            }
+        }
+        let output = gather(mut shell, mut t)
+        std.sys.Fs.write("$folder/$i.out", output)?
+        std.sys.write_text("$folder/$i.screen", describe_screen(t))?
+    }
+}
+
+priv fn size_for(t: larp.core.Terminal) -> larp.platform.Size {
+    larp.platform.Size {
+        columns: t.columns(), rows: t.rows(), width: t.columns() * 9, height: t.rows() * 21
+    }
+}
+
+/// Everything the program prints until it is silent. The terminal answers its questions.
+priv fn gather(mut shell: larp.platform.Shell, mut t: larp.core.Terminal) -> Vec<u8>
+    needs { larp.platform.Desktop } {
+    let all: Vec<u8> = []
+    let buffer = Vec.filled<u8>(65536, 0)
+    let start = std.perf.now_ns()
+    let last = start
+    loop {
+        let now = std.perf.now_ns()
+        if now - last > SILENCE || now - start > STEP_LIMIT { return all }
+        match shell.read(mut buffer) {
+            .Bytes(n) => {
+                last = now
+                for b in buffer[0..n] { all.push(b) }
+                t.feed(buffer[0..n])
+                let _ = shell.send(t.replies())
+                t.clear_replies()
+            }
+            .Nothing => shell.wait(5)
+            .Ended => return all
+        }
+    }
+}
+
+/// The screen as text: the cursor, the rows, then every stretch of cells that is not plain.
+priv fn describe_screen(t: larp.core.Terminal) -> str {
+    let at = t.cursor()
+    let sight = if t.is_cursor_visible() { "visible" } else { "hidden" }
+    let screen = if t.is_on_alternate_screen() { "alternate" } else { "main" }
+    let out = "cursor ${at.row} ${at.column} $sight, $screen screen\n"
+    for row in 0..t.rows() { out.push("|${text_of_row(t, row)}\n") }
+    for row in 0..t.rows() { describe_styles(t, row, mut out) }
+    out
+}
+
+priv fn text_of_row(t: larp.core.Terminal, row: u64) -> str {
+    let text = ""
+    for column in 0..t.columns() {
+        let cell = t.cell(row, column)
+        if cell.is_tail() { continue }
+        if cell.is_cluster() {
+            for part in t.parts_of(cell) { append(mut text, part) }
+        } else {
+            append(mut text, std.num.max(cell.character(), 0x20))
+        }
+    }
+    text.trim_end()
+}
+
+priv fn append(mut text: str, c: u32) { text.push(larp.core.character_text(c)) }
+
+priv fn describe_styles(t: larp.core.Terminal, row: u64, mut out: str) {
+    let from: u64 = 0
+    while from < t.columns() {
+        let style = t.style_of(t.cell(row, from))
+        let to = from + 1
+        while to < t.columns() && t.style_of(t.cell(row, to)) == style { to = to + 1 }
+        if style != larp.core.Style.plain() { out.push("$row $from-${to - 1}${words_for(style)}\n") }
+        from = to
+    }
+}
+
+priv fn words_for(s: larp.core.Style) -> str {
+    let out = ""
+    if s.foreground != .Default { out.push(" text ${colour_name(s.foreground)}") }
+    if s.background != .Default { out.push(" on ${colour_name(s.background)}") }
+    for (is_on, name) in [
+        (s.bold, "bold"), (s.dim, "dim"), (s.italic, "italic"), (s.inverse, "inverse")
+        (s.hidden, "hidden"), (s.struck, "struck"), (s.blink, "blink")
+    ] { if is_on { out.push(" $name") } }
+    if s.underline != .None { out.push(" underlined") }
+    out
+}
+
+priv fn colour_name(c: larp.core.Colour) -> str {
+    match c {
+        .Default => "default"
+        .Palette { number } => "$number"
+        .Rgb { red, green, blue } => "$red/$green/$blue"
+    }
+}
