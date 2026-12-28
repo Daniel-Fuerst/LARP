@@ -1,6 +1,7 @@
 # Story backlog
 
 - **Status:** S000 to S018 confirmed by the owner on 2026-12-27
+- S019 requested by the owner on 2026-12-28
 - **Basis:** `docs/brief.md`, ADRs 0001–0005
 
 The order is the proposed order of work. After S004 LARP is usable for simple things; after S012 for
@@ -26,6 +27,7 @@ daily work.
 | 15 | [S014](014-wide-characters.md) | Wide characters, fallback fonts and emoji | S013 | L | In review |
 | 16 | [S015](015-zoom.md) | Changing the font size | S006, S013 | S | In review |
 | 17 | [S016](016-links-title-bell.md) | Links, window title and bell | S010, S011 | M | In review |
+| 18 | [S019](019-blood-theme.md) | A built-in theme in shades of red | S008 | S | In review |
 | – | [S017](017-compatibility-gate.md) | Everyday programs work correctly | S004 | – | Standing gate |
 
 ## Conventions

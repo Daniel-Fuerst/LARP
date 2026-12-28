@@ -99,9 +99,26 @@ pub fn light_theme() -> Theme {
     }
 }
 
+/// The built-in theme `larp-blood`: shades of red only. The terminal colours differ in brightness and
+/// lean towards orange or pink, so that programs can still tell them apart.
+pub fn blood_theme() -> Theme {
+    Theme {
+        text: 0xf0cfcf, bold_text: 0xf0cfcf, background: 0x160809
+        ansi: [
+            0x2c1214, 0xf03a3f, 0xc9756b, 0xf5795a, 0xd4596f, 0xee5c8a, 0xe0b0b4, 0xe6cccc
+            0x7d4448, 0xff6266, 0xe09a90, 0xff9c80, 0xea7f92, 0xff86ab, 0xffc9d2, 0xffecec
+        ]
+        cursor: 0xff3b41, cursor_text: 0x160809, selection: 0x6b1a22, selection_text: 0xf0cfcf
+        link: 0xff9aa0, target: 0x3d171b, target_text: 0xf7dede, bell: 0xf0cfcf
+        indicator: 0x8a4a4f, notice: 0x5a2a1c, notice_text: 0xffd9c9
+        question: 0x8c1420, question_text: 0xffe3e3, ..dark_theme()
+    }
+}
+
 pub fn built_in_theme(name: str) -> Option<Theme> {
     if name == "larp-dark" { return .Some(dark_theme()) }
     if name == "larp-light" { return .Some(light_theme()) }
+    if name == "larp-blood" { return .Some(blood_theme()) }
     .None
 }
 

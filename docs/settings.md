@@ -5,7 +5,7 @@ LARP works without any file. To change something, create `$XDG_CONFIG_HOME/larp/
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `theme` | `larp-dark`, `larp-light`, or the name of your own theme | `"larp-dark"` |
+| `theme` | `larp-dark`, `larp-light`, `larp-blood`, or the name of your own theme | `"larp-dark"` |
 | `shell` | the program for a new window | the shell of your user account |
 | `font.family` | any name fontconfig understands; if no such font is installed, a message says which one is used instead | `"monospace"` |
 | `font.size` | in points, from 4 to 200 | `11` |

@@ -69,13 +69,45 @@ test "S008 settings have defaults and limits" {
 }
 
 test "S008 the built-in themes are readable" {
-    for theme in [dark_theme(), light_theme()] {
+    for theme in [dark_theme(), light_theme(), blood_theme()] {
         for (a, b) in [
             (theme.text, theme.background), (theme.notice_text, theme.notice)
             (theme.selection_text, theme.selection), (theme.cursor_text, theme.cursor)
         ] { assert contrast(a, b) > 4.0 }
         for i in 1u64..7 { assert contrast(theme.ansi[i], theme.background) > 4.0 }
     }
+}
+
+test "S019 the built-in blood theme has only shades of red" {
+    assert built_in_theme("larp-blood") is .Some(_)
+    let t = blood_theme()
+    let colours = [
+        t.text, t.bold_text, t.background, t.cursor, t.cursor_text, t.selection
+        t.selection_text, t.indicator, t.link, t.target, t.target_text, t.bell, t.notice
+        t.notice_text, t.question, t.question_text
+    ].to_vec()
+    for c in t.ansi { colours.push(c) }
+    for c in colours {
+        let red = c >> 16 & 255
+        assert red > (c >> 8 & 255) && red > (c & 255)
+    }
+}
+
+test "S019 the terminal colours of the blood theme differ from each other" {
+    let ansi = blood_theme().ansi
+    for i in 0u64..16 {
+        for j in 0u64..i { assert distance(ansi[i], ansi[j]) >= 24 }
+    }
+}
+
+/// The sum of the differences of red, green and blue.
+priv fn distance(a: u32, b: u32) -> u32 {
+    let sum: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let (x, y) = (a >> shift & 255, b >> shift & 255)
+        sum = sum + std.num.max(x, y) - std.num.min(x, y)
+    }
+    sum
 }
 
 /// As the WCAG guidelines define it, with a simpler curve.

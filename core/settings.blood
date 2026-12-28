@@ -2,7 +2,7 @@
 namespace larp.core
 
 pub struct Settings {
-    /// `larp-dark`, `larp-light`, or the name of a file in the folder of themes.
+    /// `larp-dark`, `larp-light`, `larp-blood`, or the name of a file in the folder of themes.
     pub theme: str
     /// Empty for the shell of the user.
     pub shell: str

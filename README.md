@@ -4,7 +4,7 @@ A fast terminal emulator for Linux on Wayland, written in [Blood](https://github
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** all stories up to S018 are built and wait for review. LARP runs your shell and full-screen programs,
+**State:** all stories up to S019 are built and wait for review. LARP runs your shell and full-screen programs,
 scrolls back, selects, copies and pastes, zooms, opens links and shows emoji and wide characters
 ([supported sequences](docs/sequences.md), [keys and mouse](docs/keys.md)). What was not checked yet is in
 [S017](docs/stories/017-compatibility-gate.md).
