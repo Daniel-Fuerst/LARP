@@ -533,7 +533,15 @@ test "S015 keys change the size of the text but not of the window" {
         }
         let size = s.font_size
         let told = "${s.terminal.rows()} ${s.terminal.columns()}"
-        let rows = [row_text(s.terminal, row) for row in 0..s.terminal.rows()]
+        // The program answers in its own time, which is longer on a busy computer.
+        let is_told = false
+        let end = std.perf.now_ns() + 5000000000
+        while !is_told && std.perf.now_ns() < end {
+            assert run_for(mut s, 50).is_none()
+            for row in 0..s.terminal.rows() {
+                if row_text(s.terminal, row) == told { is_told = true }
+            }
+        }
         close_session(move s)
         larp.platform.stop_compositor(move c)?
         for l in layouts { assert l.width == usual.width && l.height == usual.height }
@@ -541,7 +549,7 @@ test "S015 keys change the size of the text but not of the window" {
         assert layouts[1] == usual
         assert layouts[2].cell_height < usual.cell_height && layouts[2].rows() > usual.rows()
         assert size == larp.core.SMALLEST_ZOOM
-        assert rows.contains(told)
+        assert is_told
     }
 }
 
