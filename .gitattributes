@@ -1,0 +1,4 @@
+# Recorded sessions are compared byte by byte.
+measure/recordings/** -text linguist-generated
+# Tables made by wayland-scanner.
+platform/vendor/*.c linguist-vendored

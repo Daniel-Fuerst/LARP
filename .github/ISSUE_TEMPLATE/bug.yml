@@ -1,0 +1,37 @@
+name: Bug
+description: Something looks wrong or does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Screenshots help if something looks wrong. Check them for private data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it?
+      description: The shortest steps, or the bytes a program prints, such as `printf '\e[4:3mtext'`.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: The output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution, desktop and its version
+      placeholder: Arch Linux, KDE Plasma 6
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Your larp.toml and theme, if you have them
+      render: toml
