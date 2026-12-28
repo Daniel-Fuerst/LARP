@@ -5,7 +5,7 @@ namespace larp.measure
 /// out. Zero stands for neither.
 pub struct Line { pub name: str, pub value: u64, pub goal: u64, pub limit: u64 }
 
-/// In nanoseconds, as in `Line`.
+/// In the unit of the measured value: nanoseconds for times, kilobytes for memory.
 @derive(Copy)
 pub struct Budget { pub goal: u64, pub limit: u64 }
 
@@ -23,20 +23,25 @@ pub fn Line.verdict(l: Line) -> Verdict {
 }
 
 /// The line as text, for values in nanoseconds.
-pub fn Line.in_milliseconds(l: Line) -> str {
+pub fn Line.in_milliseconds(l: Line) -> str { line_text(l, milliseconds, "TOO SLOW") }
+
+/// The line as text, for values in kilobytes.
+pub fn Line.in_megabytes(l: Line) -> str { line_text(l, megabytes, "TOO MUCH") }
+
+priv fn line_text(l: Line, written: u64 -> str, too_high: str) -> str {
     let text = padded(l.name, 46)
-    text.push(padded(milliseconds(l.value), 11))
-    if l.goal > 0 { text.push("goal ${milliseconds(l.goal)}  ") }
-    if l.limit > 0 { text.push("limit ${milliseconds(l.limit)}  ") }
-    text.push(label(l.verdict()))
+    text.push(padded(written(l.value), 11))
+    if l.goal > 0 { text.push("goal ${written(l.goal)}  ") }
+    if l.limit > 0 { text.push("limit ${written(l.limit)}  ") }
+    text.push(label(l.verdict(), too_high))
     text.trim_end()
 }
 
-priv fn label(v: Verdict) -> str {
+priv fn label(v: Verdict, too_high: str) -> str {
     match v {
         .Good => "ok"
         .AboveGoal => "ABOVE THE GOAL"
-        .AboveLimit => "TOO SLOW"
+        .AboveLimit => too_high.clone()
         .NoBudget => ""
     }
 }
@@ -45,6 +50,12 @@ priv fn milliseconds(ns: u64) -> str {
     let hundredths = (ns + 5000) / 10000
     let rest = hundredths % 100
     "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest ms"
+}
+
+/// Rounded up, so that a value above the limit never looks like the limit.
+priv fn megabytes(kilobytes: u64) -> str {
+    let tenths = (kilobytes * 10 + 1023) / 1024
+    "${tenths / 10}.${tenths % 10} MB"
 }
 
 priv fn padded(text: str, width: u64) -> str {

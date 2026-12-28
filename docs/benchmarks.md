@@ -146,6 +146,7 @@ owner's PC with other programs running:
 | Frame in which all 10,550 cells are new, 99 of 100 | 4.5 ms | – | 6 ms |
 | New terminal with a running program (S002) | 0.55 ms | – | – |
 | Wake-ups of an idle window in 10 seconds | 0 | – | 0 |
+| Private memory of a new window, the most of three (2026-12-28) | 8.9 MB | – | 15 MB |
 
 | Terminal | Start to first frame | Private memory |
 |---|---|---|
@@ -161,6 +162,9 @@ PC does. The lines "idle PC" show the times without that, for information. They 
 
 What the numbers mean:
 
+- **Private memory** is what only LARP uses, half a second after the first frame, for a window of 100x30 with an
+  empty history. A larger window or display scale needs more. The report also shows the memory after much output;
+  that has no limit, because the user chooses how many rows are kept.
 - **First frame** is when a program hands its first picture to the compositor. The Wayland library reports
   that for every program, so all three are measured the same way. The compositor then needs up to one
   period of the display to show it, which no terminal can influence.

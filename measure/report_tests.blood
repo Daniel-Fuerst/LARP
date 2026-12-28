@@ -28,3 +28,13 @@ test "S005 the first frame is found in what a program says to the compositor" {
     read_log(mut log, std.bytes.of_str("ach(wl_buffer#18, 0, 0)\n"))
     assert log.has_frame
 }
+
+test "S005 a new window over 15 MB fails" {
+    // In kilobytes, as Linux counts them.
+    assert WINDOW_MEMORY.line("x", 15 * 1024).verdict() == .Good
+    assert WINDOW_MEMORY.line("x", 15 * 1024 + 1).verdict() == .AboveLimit
+    let line = WINDOW_MEMORY.line("memory", 8 * 1024 + 512)
+    let words = line.in_megabytes().split(" ").filter(|w| !w.is_empty())
+    assert std.text.join(words, " ") == "memory 8.5 MB limit 15.0 MB ok"
+    assert WINDOW_MEMORY.line("memory", 16 * 1024).in_megabytes().ends_with("TOO MUCH")
+}

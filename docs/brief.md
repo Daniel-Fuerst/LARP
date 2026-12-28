@@ -54,7 +54,7 @@ not wishes:
 | Scrolling and full-screen updates | keep up with the display (165 Hz: 6 ms per frame) |
 | Heavy output (`cat` of a huge file) | keyboard input and Ctrl+C keep working without noticeable delay |
 | Idle | no CPU use; only a blinking cursor may wake the program |
-| Memory | modest; the number is set in S005 from measurements |
+| Memory | at most 15 MB of private memory for a new window; what the scrollback takes on top has no limit |
 
 How to get there:
 - **Do less at startup.** Load only what the first frame needs. Start the shell at the same time as the

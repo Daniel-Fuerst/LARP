@@ -6,6 +6,9 @@
 namespace larp.measure
 
 priv const MILLISECOND: u64 = 1000000
+/// Memory that only LARP uses, in kilobytes, for a new window of the usual size with an empty history.
+/// What the history takes on top is up to the user's setting and has no limit here.
+priv const WINDOW_MEMORY: Budget = Budget { goal: 0, limit: 15 * 1024 }
 priv const NO_BUDGET: Budget = Budget { goal: 0, limit: 0 }
 
 pub fn main() -> u8
@@ -88,6 +91,9 @@ priv fn report(binary: str) -> u8
         print("  ${line.in_milliseconds()}")?
         failed = failed || line.verdict() == .AboveLimit || line.value == 0
     }
+    let memory = WINDOW_MEMORY.line("private memory of a new window", window_memory(c, program))
+    print("  ${memory.in_megabytes()}")?
+    failed = failed || memory.verdict() == .AboveLimit || memory.value == 0
     match count_wakeups(c, binary, 10) {
         .Some(n) => {
             let verdict = if n == 0 { "ok" } else { "TOO MANY" }
@@ -101,7 +107,7 @@ priv fn report(binary: str) -> u8
     }
     print("\nOther terminals, for comparison: start to first frame, private memory")?
     compare_with_others(c, program)?
-    print("\nPrivate memory of LARP with much output")?
+    print("\nPrivate memory of LARP with much output, without a limit")?
     for rows in [10000u64, 100000] {
         let command = [program[0].clone(), "-e", "sh", "-c", "seq $rows; exec sleep 60"]
         if time_start(c, "warm", command, true) is .Some(start) {
@@ -124,6 +130,18 @@ priv fn start_times(c: larp.platform.Compositor, program: [str], count: u64) -> 
     let times: Vec<u64> = []
     for _ in 0..count { add_start(mut times, time_start(c, "warm", program, false)) }
     times
+}
+
+/// The most of three windows, or zero if one could not be measured.
+priv fn window_memory(c: larp.platform.Compositor, program: [str]) -> u64
+    needs { larp.platform.Desktop } {
+    let most: u64 = 0
+    for _ in 0..3 {
+        let .Some(start) = time_start(c, "warm", program, true) else { return 0 }
+        if start.memory == 0 { return 0 }
+        most = std.num.max(most, start.memory)
+    }
+    most
 }
 
 priv fn median_start(c: larp.platform.Compositor, program: [str], count: u64) -> u64

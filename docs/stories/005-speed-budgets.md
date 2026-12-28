@@ -29,6 +29,11 @@ As the owner, I want LARP's speed measured from now on, so that no later feature
 - Given an idle window with a cursor that does not blink
 - Then LARP does not wake up at all for 10 seconds
 
+**Scenario: memory**
+- Given a new window of the usual size with an empty history
+- Then it uses at most 15 MB of private memory, or the check fails
+- And what the history takes on top is reported without a limit
+
 **Scenario: no allocations**
 - Given a warmed-up window
 - When text is typed and scrolled
@@ -51,5 +56,5 @@ As the owner, I want LARP's speed measured from now on, so that no later feature
 - **Open for the owner:** on an idle PC in the power profile "balanced" the clock is so low that a
   completely new frame took 9 ms, above the limit of 6 ms, and a start 15 to 18 ms. The check keeps the clock
   up, see `docs/benchmarks.md`. If the limits shall hold at the lowest clock too, that is a story of its own.
-- **Open for the owner:** the memory budget. Measured are 6 MB of private memory for a window of 100x30.
-  Proposal for the brief: at most 15 MB for a new window, and what the scrollback setting needs on top.
+- **Memory budget:** at most 15 MB of private memory for a new window. The owner set this on 2026-12-28; it is
+  in the brief, and the check fails above it. What the scrollback takes on top is reported without a limit.
