@@ -21,12 +21,14 @@
 
 </div>
 
+> [!WARNING]
+> Okay, let me be honest here: this project should not be taken seriously. It's just a test to try out the
+> Blood language, which many have said is good for agents. Every line is written by AI, and even the logo is.
+> Unlike with my other AI-built projects, I haven't really looked over the code and only made the general
+> decisions myself. Take this as a test, not a real app.
+
 LARP opens in a few milliseconds, does the basics completely and looks the way you want. The parser, the
 screen, the history and the pseudo-terminal are its own code, with no terminal library underneath.
-
-> [!NOTE]
-> LARP is young. There is no release yet, and it is built and tested on one machine, with KDE Plasma. See
-> [what is missing](#status-and-roadmap) before you make it your only terminal.
 
 ## Features
 
