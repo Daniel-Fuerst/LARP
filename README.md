@@ -4,8 +4,10 @@ A fast terminal emulator for Linux on Wayland, written in [Blood](https://github
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** LARP opens a window with your shell in it, and you can type, resize it, scroll back, select, copy
-and paste ([supported sequences](docs/sequences.md), [keys and mouse](docs/keys.md)).
+**State:** all stories up to S018 are built and wait for review. LARP runs your shell and full-screen programs,
+scrolls back, selects, copies and pastes, zooms, opens links and shows emoji and wide characters
+([supported sequences](docs/sequences.md), [keys and mouse](docs/keys.md)). What was not checked yet is in
+[S017](docs/stories/017-compatibility-gate.md).
 
 Colours, font and more are set in text files, see [settings](docs/settings.md) and
 [theme values](docs/theming.md).
@@ -17,6 +19,7 @@ Colours, font and more are set in text files, see [settings](docs/settings.md) a
 - Clang 16 or newer, which Blood uses to build
 - Git
 - `wayland-client`, `xkbcommon`, FreeType 2 and fontconfig, with the headers of `wayland-client`
+- `xdg-open` to open links
 - For the tests of the window: `kwin_wayland` and `kscreen-doctor` from KDE. They run without a display
   and do not touch your desktop. kitty and Konsole are measured for comparison if they are installed.
 
