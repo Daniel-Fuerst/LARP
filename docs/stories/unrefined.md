@@ -8,7 +8,7 @@ Ideas and open points that are not stories yet. A refined entry becomes a story 
 - Converter for themes of other terminals (ADR 0005).
 - Input methods for Japanese, Chinese and others (`text-input-v3`).
 - Follow the desktop's light or dark mode; needs D-Bus or another way to learn it (ADR 0005).
-- Desktop file, icon and an Arch package.
+- An Arch package.
 - A theme that builds on `larp-light` or another theme, for example with `base = "larp-light"`.
 - Blinking text (SGR 5), perhaps as a setting. Found during S013.
 - Swapping bold and brighter colours, as some themes for other terminals expect. Found during S013.

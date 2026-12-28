@@ -1,10 +1,12 @@
 # LARP
 
+<img src="assets/logo.svg" alt="The logo of LARP" width="128">
+
 A fast terminal emulator for Linux on Wayland, written in [Blood](https://github.com/anomalyco/blood).
 Goals and constraints are in [docs/brief.md](docs/brief.md), the plan in
 [docs/stories/README.md](docs/stories/README.md).
 
-**State:** all stories up to S019 are built and wait for review. LARP runs your shell and full-screen programs,
+**State:** all stories up to S020 are built and wait for review. LARP runs your shell and full-screen programs,
 scrolls back, selects, copies and pastes, zooms, opens links and shows emoji and wide characters
 ([supported sequences](docs/sequences.md), [keys and mouse](docs/keys.md)). What was not checked yet is in
 [S017](docs/stories/017-compatibility-gate.md).
@@ -31,7 +33,18 @@ blood build larp.app.main -o larp
 ./larp -e htop        # another program, with its arguments
 ```
 
-There is nothing to install yet beyond copying `larp` to a folder in your `PATH`.
+## Install
+
+For your user only, from the folder of the project. `~/.local/bin` has to be in your `PATH`.
+
+```sh
+install -Dm755 larp ~/.local/bin/larp
+install -Dm644 assets/larp.desktop ~/.local/share/applications/larp.desktop
+install -Dm644 assets/logo.svg ~/.local/share/icons/hicolor/scalable/apps/larp.svg
+```
+
+The last two let the desktop show the logo for the window and list LARP in the menu of programs. KDE may
+need `kbuildsycoca6` or a new login to notice them.
 
 ## Test
 

@@ -53,3 +53,22 @@ test "S008 the check for colours finds them" {
     assert has_colour("let c = 0x16181d") && has_colour("f(0xFFFFFF, 1)")
     assert !has_colour("x & 0xff") && !has_colour("* 0x9e3779b1") && !has_colour("no")
 }
+
+test "S020 the desktop entry leads from the window to the logo" {
+    provide { std.sys.Host } {
+        // Desktops look for an entry with the name the window gives itself.
+        let window = std.sys.Fs.read_text("platform/window.blood")?
+        assert window.contains("TOPLEVEL_SET_APP_ID, [c\"larp\".as_ptr()]")
+        let entry = std.sys.Fs.read_text("assets/larp.desktop")?
+        let lines = [line.clone() for line in entry.lines()]
+        assert lines[0] == "[Desktop Entry]"
+        for wanted in ["Type=Application", "Name=LARP", "Exec=larp", "Icon=larp"] {
+            if !lines.contains(wanted) { std.r#test.fail_msg("$wanted is missing") }
+        }
+        // The README installs both under the name that the window and the entry use.
+        let readme = std.sys.Fs.read_text("README.md")?
+        assert readme.contains("assets/larp.desktop ~/.local/share/applications/larp.desktop")
+        assert readme.contains("assets/logo.svg ~/.local/share/icons/hicolor/scalable/apps/larp.svg")
+        assert std.sys.Fs.read_text("assets/logo.svg")?.contains("<svg ")
+    }
+}

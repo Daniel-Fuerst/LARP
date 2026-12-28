@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">LARP: a terminal prompt with a bloody sword through it</title>
+  <defs>
+    <linearGradient id="blood" gradientUnits="userSpaceOnUse" x1="0" y1="110" x2="0" y2="465">
+      <stop offset="0" stop-color="#ff3b52"/>
+      <stop offset="1" stop-color="#a30d25"/>
+    </linearGradient>
+  </defs>
+  <!-- The tile has the background colour of LARP's dark theme. -->
+  <rect width="512" height="512" rx="112" fill="#16181d"/>
+  <path fill="none" stroke="url(#blood)" stroke-width="76" d="M140 168L330 300L140 432"/>
+  <g transform="translate(262 122) rotate(8)">
+    <!-- A gap in the colour of the tile, so that the sword stands in front of the upper arm. -->
+    <path fill="#16181d" stroke="#16181d" stroke-width="22"
+          d="M-23 0V300L0 350L23 300V0ZM-75 -20Q0 7 75 -20V7Q0 33 -75 7ZM-11 -54H11V0H-11Z"/>
+    <path fill="#5b6375" d="M-11 -54H11V0H-11Z"/>
+    <circle cy="-63" r="19" fill="#f0354b"/>
+    <path fill="#c3c9d6" d="M-23 0V300L0 350V0Z"/>
+    <path fill="#838b9e" d="M23 0V300L0 350V0Z"/>
+    <path fill="#f0354b" d="M-23 133L-10 110L0 149V350L-23 300Z"/>
+    <path fill="#a30d25" d="M0 149L11 121L23 156V300L0 350Z"/>
+    <path fill="#c3c9d6" d="M-75 -20Q0 7 75 -20V7Q0 33 -75 7Z"/>
+  </g>
+  <!-- The lower arm again, in front of the sword. -->
+  <path fill="none" stroke="url(#blood)" stroke-width="76" d="M286 330.6L140 432"/>
+</svg>
